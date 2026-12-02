@@ -176,11 +176,17 @@ own anatomy, density and dark theme; BIMCamel defines light only.
 Every option row and every labelled field sits on a shared grid, so the
 control, the label and the trailing count line up down the panel.
 
-## Out of scope
+## Carried over or not
 
-`AppearanceTransfer` (`Capture`, `TransferOptions`, `TransferMatch`) copies
-overrides from one model to another by re-matching elements. It has no UI
-surface anywhere. It belongs on its own screen.
+`AppearanceTransfer` (`Capture`, `Match`, `Layers`) copies overrides from one
+model to another by re-matching elements, and produces layers from the match.
+It already has a surface: the Travel panel in the existing
+`SetsViews.AppearanceScreen` captures a snapshot, matches it against the open
+model and adds the result as layers.
+
+It is a different job from editing one viewpoint's layers, so the rebuilt
+screens leave it out and it needs its own. Until that screen exists, removing
+the old panel would remove working functionality, so it stays where it is.
 
 ## Acceptance
 
