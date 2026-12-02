@@ -210,15 +210,15 @@ namespace CamelWorks.Core.Tests
             pipe.Group = "MEP";
             var frame = Layer("frame", "Concrete frame");
 
-            // Written with an ungrouped layer between the two grouped ones, which is the case that
-            // tells a label from a container.
+            // An ungrouped layer between the two grouped ones: the case that distinguishes a
+            // shared name from a container.
             StackLibrary.Write(section, null, new[] { duct, frame, pipe });
 
             var back = StackLibrary.Read(section, null);
 
-            // The order survives exactly. It is what decides which layer wins, so two layers of
-            // one group must not become adjacent just because they share a name — a stack that
-            // reordered itself on save would apply differently after a reopen.
+            // Order is preserved. Order determines which layer wins, so two layers of one group
+            // must not become adjacent; a stack reordered on save would apply differently after
+            // a reopen.
             Assert.Equal(new[] { "duct", "frame", "pipe" }, back.Select(l => l.Id).ToArray());
             Assert.Equal(new string?[] { "MEP", null, "MEP" }, back.Select(l => l.Group).ToArray());
         }
@@ -228,15 +228,15 @@ namespace CamelWorks.Core.Tests
         {
             var json = LayerStackJson.Write(new[] { Layer("a", "Level 03") });
 
-            // So a project nobody grouped is byte-for-byte the file it was before grouping existed.
+            // So a project with no grouping serialises as it did before Group existed.
             Assert.False(json.Items.First().Has("group"));
         }
 
         [Fact]
         public void A_blank_group_reads_back_as_no_group()
         {
-            // A hand-edited file, or one from a build that wrote the key unconditionally. Filed
-            // under a group with no name, a layer goes missing from a panel that groups by it.
+            // A hand-edited file, or one from a build that wrote the key unconditionally. An
+            // empty group name would file the layer under a group with no name.
             var saved = JsonValue.Array(new[]
             {
                 JsonValue.Object()
@@ -255,8 +255,7 @@ namespace CamelWorks.Core.Tests
             var duct = Layer("duct", "Ducts");
             duct.Group = "MEP";
 
-            // Copying to another viewpoint is how a scheme spreads. A copy that dropped the
-            // grouping would arrive as a flat list somebody has to file again by hand.
+            // Copying to another viewpoint must carry grouping, or the copy arrives flat.
             Assert.Equal("MEP", StackLibrary.Copy(new[] { duct }, 7).Single().Group);
         }
 
