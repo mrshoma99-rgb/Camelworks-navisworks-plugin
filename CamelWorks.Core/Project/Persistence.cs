@@ -227,6 +227,10 @@ namespace CamelWorks.Core.Project
                 json.Set("keys", JsonValue.Array(layer.Target.Keys.Select(k => JsonValue.String(k.ToString()))));
 
             if (layer.Note != null) json.Set("note", JsonValue.String(layer.Note));
+
+            // Only when there is one, so a stack nobody grouped stays the file it was before
+            // grouping existed and a diff of the project shows nothing.
+            if (!string.IsNullOrWhiteSpace(layer.Group)) json.Set("group", JsonValue.String(layer.Group!));
             if (layer.Visible != null) json.Set("visible", JsonValue.String(layer.Visible.Value ? "yes" : "no"));
             if (layer.Colour != null) json.Set("colour", JsonValue.String(layer.Colour.Value.ToString()));
 
@@ -287,9 +291,14 @@ namespace CamelWorks.Core.Project
                 target = LayerTarget.Elements(keys, description);
             }
 
+            // Blank folded to null, because the panel groups by this name and a layer whose group
+            // is the empty string would be filed under a group with no name rather than under none.
+            var group = json["group"].AsString();
+
             var layer = new AppearanceLayer(id!, name!, target)
             {
                 Note = json["note"].AsString(),
+                Group = string.IsNullOrWhiteSpace(group) ? null : group,
                 IsEnabled = json["enabled"].AsString() != "no",
             };
 

@@ -134,6 +134,19 @@ namespace CamelWorks.Core.Appearance
         /// </summary>
         public string? Note { get; set; }
 
+        /// <summary>
+        /// The group this layer sits in, or null for one that sits on its own.
+        ///
+        /// A name layers share, not a container: the stack stays one flat ordered list, because the
+        /// order is what decides which layer wins, and a tree would let two layers be both above
+        /// and below one another depending on which branch you read it from. Grouping is how a
+        /// panel of forty layers stays readable, and turning a group off is turning its layers off.
+        ///
+        /// One level deep on purpose. "Structure", "MEP", "Clash review" is what people build; a
+        /// nested hierarchy of appearance layers is a thing nobody has needed twice.
+        /// </summary>
+        public string? Group { get; set; }
+
         /// <summary>Off layers stay in the stack and decide nothing.</summary>
         public bool IsEnabled { get; set; } = true;
 
@@ -176,6 +189,7 @@ namespace CamelWorks.Core.Appearance
                 Colour = Colour,
                 Transparency = Transparency,
                 Note = Note,
+                Group = Group,
             };
 
         /// <summary>What this layer decides about the given property, as display text, or null.</summary>

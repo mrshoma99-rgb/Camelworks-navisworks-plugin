@@ -25,17 +25,20 @@ say so.
    a target and a rule. Later layers win.
 2. **Turn layers on and off** without deleting them, so a stack can be
    auditioned.
-3. **Read what is already in the model** and report it at the level in the
+3. **Group layers** under a name — "Structure", "MEP", "Clash review" — so a
+   panel of forty stays readable and a whole group turns off at once.
+4. **Read what is already in the model** and report it at the level in the
    tree where it was applied, so a storey that was hidden is one line and not
    884.
-4. **Adopt** anything it read into a layer you can then edit.
-5. **Apply** the stack, writing only what has to change.
-6. **Keep one stack per scene** — every saved viewpoint, plus the plain 3D
+5. **Adopt** anything it read into a layer you can then edit.
+6. **Apply** the stack, writing only what has to change.
+7. **Keep one stack per scene** — every saved viewpoint, plus the plain 3D
    view — in the project file beside the model.
-7. **Copy a stack between scenes**, adding to or replacing what is there.
-8. **Follow you** when you move between viewpoints, or not, as you prefer.
-9. **Show the residue**: overrides in the model that no layer in the stack
-   accounts for.
+8. **Copy a stack between scenes**, adding to or replacing what is there,
+   grouping and all.
+9. **Follow you** when you move between viewpoints, or not, as you prefer.
+10. **Show the residue**: overrides in the model that no layer in the stack
+    accounts for.
 
 ## How each one works
 
@@ -46,10 +49,43 @@ are kept; this rebuild is of the UI.
 | --- | --- | --- |
 | 1, 2 | `AppearanceLayer`, `LayerTarget` | `Visible`/`Colour`/`Transparency` are each `null` for "say nothing". `IsEnabled` is the layer's own on/off. |
 | 1 | `AppearanceStack.Fold(layers, resolver)` | Resolves every target and folds the stack to one appearance per element. |
-| 3 | `AppearanceOrigins`, `OriginScan` | A stateful fold fed `Enter`/`Exit` down a walk; holds frames for the current path only, so it is O(depth) in memory. |
-| 3 | `SceneCache` | Keeps a reading per scene. Dropped on apply, because the scene is then no longer the one that was read. |
-| 5 | `AppearancePlanner.Plan(fold, current)` | Takes the current state and batches only the differences. |
-| 6, 7 | `StackLibrary` | `KeyFor(viewId)`, `Read`, `Write`, `Scenes`, `Copy` — `Copy` mints fresh ids so an edited copy leaves the original alone. |
+| 3 | `AppearanceLayer.Group` | A name layers share, not a container — see below. |
+| 4 | `AppearanceOrigins`, `OriginScan` | A stateful fold fed `Enter`/`Exit` down a walk; holds frames for the current path only, so it is O(depth) in memory. |
+| 4 | `SceneCache` | Keeps a reading per scene. Dropped on apply, because the scene is then no longer the one that was read. |
+| 6 | `AppearancePlanner.Plan(fold, current)` | Takes the current state and batches only the differences. |
+| 7, 8 | `StackLibrary` | `KeyFor(viewId)`, `Read`, `Write`, `Scenes`, `Copy` — `Copy` mints fresh ids so an edited copy leaves the original alone. |
+
+### A group is a label, not a container
+
+`AppearanceLayer.Group` is a nullable name, and the stack stays one flat
+ordered list. That is deliberate: the order is what decides which layer wins,
+and a tree would let two layers be both above and below one another depending
+on which branch you read it from. So the panel blocks consecutive runs of the
+same group for display, and a group that appears twice in the stack shows
+twice — because a panel that gathered them would imply an order the stack
+does not have.
+
+Turning a group off turns its layers off. One level deep, because "Structure",
+"MEP", "Clash review" is what people build.
+
+### The three kinds of target
+
+Navisworks already distinguishes a **selection set** (a fixed list of items)
+from a **search set** (a stored search that re-runs). Scene Kit uses its
+words, and does not invent a fourth concept:
+
+| In the panel | `LayerTarget` | When it is resolved |
+| --- | --- | --- |
+| The elements I have selected | `Elements(keys)` | Once, when the layer is made. |
+| A set from Navisworks | `Set(SetExpression.InSet(id))` | However the host keeps that set: a search set re-runs on every apply, a selection set is a fixed list. |
+| A search of my own | `Set(SetExpression.Where(...))` | Every apply. |
+
+So whether a layer re-resolves is a property of what it points at, not a
+switch to be flipped — which is why there is no live/frozen toggle. What
+there is instead is one action, **Freeze it**, which resolves the target now
+and keeps the result as a fixed list. That is the escape hatch for a search
+that has become slow on a growing federation, and `LayerTarget.ReResolves`
+is how the panel knows whether to offer it.
 
 ### Two host facts that the UI has to respect
 
@@ -102,11 +138,10 @@ how many sit under it; verbs are select in the model, make a layer from it,
 put it back. Action row: **Apply the stack**, then how many layers over how
 many items, then the two settings that change what applying means.
 
-**One layer** — name; what it covers, as one of what is selected now / a
-saved set / anything matching; **Look it up again every time**, which is
-`LayerTarget.ReResolves` and the difference between applying in a blink and
-searching the federation each time; then colour, see-through, and hide what
-it covers.
+**One layer** — name and group; what it covers, as one of the three kinds
+above, with the chosen set's kind shown so the cost is not a surprise; then
+whether it re-runs and the **Freeze it** action; then colour, see-through,
+and hide what it covers.
 
 **Read the scene** — source first (a saved viewpoint, or the model as it
 stands now with a scope), then live progress with a real count and a stop,
@@ -154,6 +189,9 @@ In order, and each one has to pass before the next matters:
    holds and the fix is the classifier, not the walk.
 5. **Apply writes, and only what changed**, verified against the host's own
    appearance after.
-6. **A stack survives a save and reopen**, and copies to another scene.
+6. **A stack survives a save and reopen** with its grouping, and copies to
+   another scene with it.
+7. **A project written before grouping existed opens unchanged**, and one
+   nobody grouped is written back byte-for-byte as it was.
 
 Steps 1 to 3 are the release bar. Step 4 can ship as a scope limit.
