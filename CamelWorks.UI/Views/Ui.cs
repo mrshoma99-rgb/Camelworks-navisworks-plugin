@@ -5880,6 +5880,18 @@ namespace CamelWorks.UI.Views
         /// <summary>Two sheets: copy it.</summary>
         public const string Copy = "M9,9 L20,9 L20,20 L9,20 Z M5,15 L5,4 L16,4";
 
+        /// <summary>Read again: a circular arrow.</summary>
+        public const string Rescan = "M20,12 A8,8 0 1 1 17.7,6.4 M20,4 L20,8 L16,8";
+
+        /// <summary>Bring a file in: an arrow down onto a line.</summary>
+        public const string Import = "M12,3 L12,15 M7,10 L12,15 L17,10 M4,19 L20,19";
+
+        /// <summary>Send a file out: an arrow up from a line.</summary>
+        public const string Upload = "M12,9 L12,21 M7,14 L12,9 L17,14 M4,5 L20,5";
+
+        /// <summary>A result explained: a line rising across an axis.</summary>
+        public const string Trend = "M4,18 L4,8 M4,8 L8,11 L12,5 L16,8 L20,3";
+
         /// <summary>A ringed dot: put the camera on it.</summary>
         public const string Focus = "M12,8 A4,4 0 1 0 12.01,8 M12,2 L12,5 M12,19 L12,22 M2,12 L5,12 M19,12 L22,12";
 

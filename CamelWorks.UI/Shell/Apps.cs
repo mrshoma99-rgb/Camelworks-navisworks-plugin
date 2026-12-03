@@ -154,7 +154,8 @@ namespace CamelWorks.UI.Shell
             new App("scenes", "Scene Kit",
                 "Appearance overrides, per viewpoint.", "Sets",
                 new AppTab("Layers", "appearance"),
-                new AppTab("Viewpoints", "viewpoints")),
+                new AppTab("Viewpoints", "viewpoints"),
+                new AppTab("Settings", "scenesettings", aside: true)),
 
             new App("exports", "Export Kit",
                 "The model as a file for other applications.", "Batch",

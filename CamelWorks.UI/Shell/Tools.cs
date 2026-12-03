@@ -302,9 +302,13 @@ namespace CamelWorks.UI.Shell
                "Apply to the model"),
 
             Of("viewpoints", "Viewpoints", ToolShape.Window, Glyph.Camera,
-               "Rename, renumber, re-folder and render viewpoints in bulk, instead of one at a "
-               + "time down the tree.",
-               "Save this view"),
+               "Rename, move, render, copy the appearance of and delete saved viewpoints in bulk, "
+               + "and create them: from the current view, one per element, or one per clash issue.",
+               "Save current view"),
+
+            Of("scenesettings", "Scene Kit Settings", ToolShape.Window, Glyph.Tune,
+               "What the Layers tab does when Navisworks moves to another viewpoint.",
+               "Save the settings"),
 
             Of("restructure", "Organise Sets", ToolShape.Wizard, Glyph.Model,
                "Reshape the set library into the folders the properties imply, rather than the "

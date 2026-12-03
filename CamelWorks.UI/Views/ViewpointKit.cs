@@ -398,7 +398,7 @@ namespace CamelWorks.UI.Views
                     Content = SceneKit.KitLook.Body(view.Name),
                     HorizontalContentAlignment = HorizontalAlignment.Left,
                     Padding = new Thickness(0, 2, 6, 2),
-                }.Wearing("RowBtn");
+                }.Wearing("ListRow");
 
                 AutomationProperties.SetName(name, "Apply " + view.Name);
 
@@ -582,7 +582,7 @@ namespace CamelWorks.UI.Views
                     Content = grid,
                     HorizontalContentAlignment = HorizontalAlignment.Stretch,
                     Padding = new Thickness(9, 8, 12, 8),
-                }.Wearing("RowBtn");
+                }.Wearing("ListRow");
 
                 AutomationProperties.SetName(button, action.Name);
 

@@ -68,6 +68,7 @@ namespace CamelWorks.UI.Views
                 case "setlib": return OnModel(SetLibraryWindow.Surface);
                 case "restructure": return OnModel(RestructureWindow.Surface);
                 case "viewpoints": return ViewpointKit.Viewpoints();
+                case "scenesettings": return SceneKit.Settings();
 
                 // ---- Deliver ----
                 case "extract": return OnModel(ExtractWindow.Surface);

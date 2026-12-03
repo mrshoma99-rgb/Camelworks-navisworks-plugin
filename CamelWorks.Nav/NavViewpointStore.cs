@@ -265,6 +265,7 @@ namespace CamelWorks.Nav
 
             var origins = new List<ScannedOrigin>();
             var node = 0;
+            var lost = 0;
 
             try
             {
@@ -272,7 +273,7 @@ namespace CamelWorks.Nav
 
                 if (hidden != null)
                     foreach (ModelItem item in hidden.Hidden)
-                        Add(origins, ref node, item, true, null, null);
+                        if (!Add(origins, ref node, item, true, null, null)) lost++;
 
                 var appearance = found.GetAppearanceOverrides();
 
@@ -283,7 +284,7 @@ namespace CamelWorks.Nav
 
                         var colour = NavValues.ToColour(over.Color);
 
-                        Add(origins, ref node, over.Item, false, colour, over.Transparency);
+                        if (!Add(origins, ref node, over.Item, false, colour, over.Transparency)) lost++;
                     }
             }
             catch (Exception)
@@ -297,7 +298,12 @@ namespace CamelWorks.Nav
                 return null;
             }
 
-            _problem = null;
+            // Records that name an item this document cannot hand back are counted rather than
+            // dropped without a word, so an empty answer is not mistaken for an empty record.
+            _problem = lost == 0
+                ? null
+                : lost.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                  + " of the viewpoint's records name items that could not be found in the model.";
 
             // Deepest first, as a scan reports them, because that is the order layers go in.
             var ordered = origins.OrderByDescending(o => o.Origin.Depth)
@@ -310,13 +316,15 @@ namespace CamelWorks.Nav
         }
 
         /// <summary>One of a viewpoint's records, as an origin at the node it names.</summary>
-        private void Add(List<ScannedOrigin> origins, ref int node, ModelItem item,
+        private bool Add(List<ScannedOrigin> origins, ref int node, ModelItem item,
                          bool hidden, Colour? colour, double? transparency)
         {
-            if (!(_document.Wrap(item) is IModelItem ours)) return;
+            if (!(_document.Wrap(item) is IModelItem ours)) return false;
 
             origins.Add(new ScannedOrigin(ours, new AppearanceOrigin(
                 node++, Depth(item), Under(item), hidden, colour, transparency, isRead: true)));
+
+            return true;
         }
 
         /// <summary>How deep a node is, a model root being zero.</summary>

@@ -32,6 +32,51 @@ namespace CamelWorks.UI.Views
         public static UIElement Layers() => new KitScreen().Build();
 
         /// <summary>
+        /// The Settings tab: what the Layers tab does when Navisworks moves to another viewpoint.
+        /// Saved in the project file with the layers.
+        /// </summary>
+        public static UIElement Settings()
+        {
+            var session = Host.Current;
+
+            if (session == null)
+                return Ui.Stack(Ui.Empty("No model is open.", Host.NoModel));
+
+            var said = new StackPanel();
+
+            var chosen = KitScreen.ReadFollow(session);
+            var follow = Ui.Choice(KitScreen.FollowChoices, chosen, pick =>
+            {
+                chosen = pick;
+                said.Children.Clear();
+            }, 220);
+
+            var save = Ui.Primary("Save the settings", () =>
+            {
+                KitScreen.SetFollow(session, chosen);
+                said.Children.Clear();
+                said.Children.Add(Ui.Done("Saved."));
+            });
+            save.HorizontalAlignment = HorizontalAlignment.Left;
+            follow.HorizontalAlignment = HorizontalAlignment.Left;
+
+            var caption = KitLook.Lbl("On viewpoint change");
+            caption.Margin = new Thickness(0, 0, 0, 4);
+
+            var help = KitLook.Hint("Show its layers: the Layers tab moves to the viewpoint Navisworks is on.\n"
+                                    + "Show and apply: the same, and its layers are applied to the model.\n"
+                                    + "Do nothing: the Layers tab stays where it is.");
+            help.Margin = new Thickness(0, 6, 0, 0);
+
+            var title = KitLook.Title("Settings");
+            var lede = KitLook.Hint("Saved in the project file, with the layers.");
+            lede.Margin = new Thickness(0, 2, 0, 14);
+
+            return KitLook.Narrow(Ui.Stack(title, lede,
+                KitLook.Box(KitLook.Caps("Layers"), Ui.Stack(caption, follow, help), save, Ui.Loose(said))));
+        }
+
+        /// <summary>
         /// Resolving a layer's target against the host.
         ///
         /// Cached by the expression's own description, because one fold asks for every layer's
@@ -210,6 +255,26 @@ namespace CamelWorks.UI.Views
                 return swatch;
             }
 
+            /// <summary>
+            /// The board's symbol in front of a button's caption.
+            ///
+            /// The caption stays the button's name, so a screen reader and the tooltip read the
+            /// same words the button showed before it had a symbol.
+            /// </summary>
+            internal static T Glyphed<T>(T button, string glyph, bool onAccent = false) where T : Button
+            {
+                var caption = button.Content as string ?? string.Empty;
+                var text = new TextBlock { Text = caption, VerticalAlignment = VerticalAlignment.Center };
+
+                var row = new StackPanel { Orientation = Orientation.Horizontal };
+                row.Children.Add(Ui.Glyph(glyph, 15, onAccent ? "Card" : "Muted", new Thickness(0, 0, 6, 0)));
+                row.Children.Add(text);
+
+                button.Content = row;
+                AutomationProperties.SetName(button, caption);
+                return button;
+            }
+
             internal static StackPanel Across(params UIElement?[] children)
             {
                 var row = new StackPanel { Orientation = Orientation.Horizontal };
@@ -294,7 +359,7 @@ namespace CamelWorks.UI.Views
         /// <summary>The tab: which page is up, and what every page shares.</summary>
         private sealed class KitScreen
         {
-            private const string FollowKey = "follow";
+            internal const string FollowKey = "follow";
 
             private static readonly string[] Follows = { "Show its layers", "Show and apply", "Do nothing" };
 
@@ -356,7 +421,7 @@ namespace CamelWorks.UI.Views
                 _host.Content = page;
             }
 
-            private static JsonValue Section(Session session) =>
+            internal static JsonValue Section(Session session) =>
                 session.Store.Section(ProjectStore.LayersSection);
 
             private void Reload(Session session)
@@ -404,28 +469,29 @@ namespace CamelWorks.UI.Views
             // Following the viewpoint Navisworks is on
             // ---------------------------------------------------------------------------------
 
-            private static string ReadFollow(Session session)
+            internal static string ReadFollow(Session session)
             {
                 var saved = Section(session)[FollowKey].AsString();
                 return saved != null && Array.IndexOf(Follows, saved) >= 0 ? saved : Follows[0];
             }
 
-            private void SetFollow(Session session, string chosen)
+            /// <summary>Set from the Settings tab.</summary>
+            internal static void SetFollow(Session session, string chosen)
             {
-                _follow = chosen;
                 Section(session).Set(FollowKey, JsonValue.String(chosen));
                 session.Store.Save();
-                Watch(session);
             }
 
+            internal static IReadOnlyList<string> FollowChoices => Follows;
+
+            internal static string Follow(Session session) => ReadFollow(session);
+
+            /// <summary>
+            /// Listen for viewpoint changes. The setting is read when one arrives rather than here,
+            /// because it is changed on the Settings tab while this one stays open.
+            /// </summary>
             private void Watch(Session session)
             {
-                if (_follow == Follows[2])
-                {
-                    session.Viewpoints.WatchViewpoint(null);
-                    return;
-                }
-
                 // It may arrive on any thread and while the host is mid-operation, so the work is
                 // done on this screen's thread once the host has finished with it.
                 session.Viewpoints.WatchViewpoint(id =>
@@ -437,6 +503,9 @@ namespace CamelWorks.UI.Views
             {
                 // Null is "do nothing", and so is a page other than the main one: moving the
                 // viewpoint under an open editor would save the layer into a different viewpoint.
+                _follow = ReadFollow(session);
+
+                if (_follow == Follows[2]) return;
                 if (id == null || !_onMain || id == _at) return;
                 if (_scenes.All(s => s.Id != id)) Reload(session);
                 if (_scenes.All(s => s.Id != id)) return;
@@ -704,11 +773,8 @@ namespace CamelWorks.UI.Views
                 var root = KitLook.Rows(KitLook.Auto, KitLook.Fill, KitLook.Auto);
                 root.Margin = new Thickness(16);
 
-                var follow = Ui.Choice(Follows, _follow, chosen => SetFollow(session, chosen), 170);
-                var top = KitLook.Across(KitLook.Lbl("On viewpoint change"), follow);
-                top.HorizontalAlignment = HorizontalAlignment.Right;
+                var top = KitLook.Hint("Appearance overrides, per viewpoint.");
                 top.Margin = new Thickness(0, 0, 0, 12);
-                ((TextBlock)top.Children[0]).VerticalAlignment = VerticalAlignment.Center;
                 root.Children.Add(KitLook.At(top, 0));
 
                 var cards = KitLook.Columns(KitLook.Px(320), KitLook.Px(12), KitLook.Fill);
@@ -810,9 +876,10 @@ namespace CamelWorks.UI.Views
                 {
                     Content = grid,
                     HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                }.Wearing("RowBtn");
+                }.Wearing("ListRow");
 
-                button.Padding = new Thickness(12, 6, 12, 6);
+                // Indented under its folder heading, as on the board.
+                button.Padding = new Thickness(string.IsNullOrEmpty(scene.Folder) ? 12 : 24, 6, 12, 6);
                 AutomationProperties.SetName(button, scene.Name);
 
                 button.Click += (_, __) =>
@@ -857,10 +924,10 @@ namespace CamelWorks.UI.Views
                 var actions = new WrapPanel();
                 foreach (var action in new UIElement[]
                 {
-                    Ui.Primary("Add layer", () => ShowEditor(session, null)),
-                    Ui.Button("Scan this viewpoint", () => ShowScan(session)),
-                    Ui.Button("Copy from another viewpoint", () => ShowCopy(session)),
-                    Ui.Button("Import", () => Import(session)),
+                    KitLook.Glyphed(Ui.Primary("Add layer", () => ShowEditor(session, null)), Glyphs.Add, onAccent: true),
+                    KitLook.Glyphed(Ui.Button("Scan this viewpoint", () => ShowScan(session)), Glyphs.Rescan),
+                    KitLook.Glyphed(Ui.Button("Copy from another viewpoint", () => ShowCopy(session)), Glyphs.Copy),
+                    KitLook.Glyphed(Ui.Button("Import", () => Import(session)), Glyphs.Import),
                 })
                 {
                     if (action is FrameworkElement element) element.Margin = new Thickness(0, 0, 6, 0);
@@ -1295,8 +1362,9 @@ namespace CamelWorks.UI.Views
                 text.VerticalAlignment = VerticalAlignment.Center;
                 text.Margin = new Thickness(12, 0, 12, 0);
 
-                var right = KitLook.Across(Ui.Button("Explain result", () => Explain(session)),
-                                           Ui.Button("Export", () => Export(session)));
+                var right = KitLook.Across(
+                    KitLook.Glyphed(Ui.Button("Explain result", () => Explain(session)), Glyphs.Trend),
+                    KitLook.Glyphed(Ui.Button("Export", () => Export(session)), Glyphs.Upload));
 
                 var dock = new DockPanel { LastChildFill = true };
                 DockPanel.SetDock(right, Dock.Right);
@@ -1990,7 +2058,9 @@ namespace CamelWorks.UI.Views
                     "What is selected now (" + selectedCount.ToString("N0", CultureInfo.InvariantCulture) + ")",
                     "The whole model",
                 }, null, null, 260);
-                scope.SelectedIndex = 0;
+                // Nothing selected means a scan of the selection finds nothing, so start on the
+                // whole model and let the cost be stated by the help line under it.
+                scope.SelectedIndex = selectedCount == 0 ? 1 : 0;
                 scope.SelectionChanged += (_, __) => live.IsChecked = true;
                 scope.Margin = new Thickness(24, 6, 0, 0);
                 scope.HorizontalAlignment = HorizontalAlignment.Left;
@@ -2006,6 +2076,7 @@ namespace CamelWorks.UI.Views
 
                 OriginReport? report = null;
                 string? readAt = null;
+                var fromRecord = false;
                 var ticked = new HashSet<int>();
 
                 void DrawFound()
@@ -2025,8 +2096,19 @@ namespace CamelWorks.UI.Views
 
                     if (origins.Count == 0)
                     {
-                        found.Children.Add(KitLook.Box(KitLook.Caps("Found"),
-                            KitLook.Hint("Nothing here carries an override.")));
+                        // A saved viewpoint holds hidden items and colours only when Navisworks was
+                        // set to save them at the time, and both options are off by default. An
+                        // empty record is the usual answer, not a failure, so say what to do next.
+                        var why = fromRecord
+                            ? KitLook.Hint("The record of " + SceneName() + " lists no hidden items and no colour or "
+                                           + "transparency overrides. Navisworks only records them when \"Save "
+                                           + "Hide/Required Attributes\" and \"Override Material\" were on when the "
+                                           + "viewpoint was saved (Options, Interface, Viewpoint Defaults). To read "
+                                           + "what is on screen now, choose \"The model as it stands now\" and scan.")
+                            : KitLook.Hint("Nothing in that scope carries a hidden state, a colour or a "
+                                           + "transparency override.");
+
+                        found.Children.Add(KitLook.Box(KitLook.Caps("Found"), why));
                         foot.Children.Add(cancel);
                         return;
                     }
@@ -2144,6 +2226,7 @@ namespace CamelWorks.UI.Views
                 {
                     report = null;
                     readAt = null;
+                    fromRecord = record.IsChecked == true && _at != null;
                     ticked.Clear();
                     DrawFound();
 
@@ -2161,6 +2244,9 @@ namespace CamelWorks.UI.Views
                         }
 
                         report = read;
+
+                        if (session.Viewpoints.LastProblem != null)
+                            progress.Children.Add(Ui.Note(session.Viewpoints.LastProblem));
                     }
                     else
                     {
@@ -2310,7 +2396,7 @@ namespace CamelWorks.UI.Views
                                 Content = grid,
                                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
                                 IsEnabled = !target,
-                            }.Wearing("RowBtn");
+                            }.Wearing("ListRow");
 
                             button.Padding = new Thickness(12, 6, 12, 6);
                             AutomationProperties.SetName(button, scene.Name);
