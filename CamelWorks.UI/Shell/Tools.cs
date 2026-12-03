@@ -296,10 +296,10 @@ namespace CamelWorks.UI.Shell
                + "then level, then system - rather than building them one at a time.",
                "Read the model"),
 
-            Of("appearance", "Appearance", ToolShape.Window, Glyph.Layers,
-               "Control what is visible and what colour it is, as layers that stack and can be "
-               + "taken back off.",
-               "Apply the stack"),
+            Of("appearance", "Layers", ToolShape.Window, Glyph.Layers,
+               "Give each viewpoint a list of appearance layers - what is hidden, what colour it "
+               + "is - that can be read, reordered and taken back off.",
+               "Apply to the model"),
 
             Of("viewpoints", "Viewpoints", ToolShape.Window, Glyph.Camera,
                "Rename, renumber, re-folder and render viewpoints in bulk, instead of one at a "

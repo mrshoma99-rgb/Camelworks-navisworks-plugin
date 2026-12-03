@@ -152,8 +152,8 @@ namespace CamelWorks.UI.Shell
                 new AppTab("Organise", "restructure")),
 
             new App("scenes", "Scene Kit",
-                "What is visible, and what colour it is.", "Sets",
-                new AppTab("Appearance", "appearance"),
+                "Appearance overrides, per viewpoint.", "Sets",
+                new AppTab("Layers", "appearance"),
                 new AppTab("Viewpoints", "viewpoints")),
 
             new App("exports", "Export Kit",

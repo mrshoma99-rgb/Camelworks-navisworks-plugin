@@ -1871,32 +1871,35 @@ namespace CamelWorks.Studio
 
         private static UIElement Appearance()
         {
-            var setup = Ui.Stack(
-                Bench.Group("Add a layer",
-                    Ui.Field("Name", Ui.Text(string.Empty, "Level 04 only", null, 160)),
-                    Ui.Field("Covers", Ui.Choice(new[] { "The selection", "A saved set", "A search" },
-                                                 "The selection", null)),
-                    Ui.Field("Visibility", Ui.Choice(new[] { "Leave it", "Hide it", "Show it" },
-                                                     "Leave it", null)),
-                    Ui.Field("Colour (#rrggbb)", Ui.Text(string.Empty, "#c8102e", null, 110)),
-                    Ui.Field("Transparency (0-1)", Ui.Text(string.Empty, "0.85", null, 90)),
-                    Ui.Across(Ui.Button("Add layer", () => { }))));
+            // Master and detail: the viewpoints, then the layers of the one selected.
+            var views = Ui.Stack(
+                Ui.Line("Default 3D view", 1, true),
+                Ui.Small("2 layers"),
+                Ui.Line("L3 - coordination"),
+                Ui.Small("3 layers  -  carries overrides of its own"),
+                Ui.Line("Clash review, 28 Nov"),
+                Ui.Small("2 layers"));
 
-            var stage = Ui.Stack(
-                Ui.Eyebrow("Top of the list wins"),
-                Layer("Clashing elements", "Red, opaque", Color.FromRgb(0xC8, 0x10, 0x2E)),
-                Layer("Level 04 only", "Everything else 85% transparent", Color.FromRgb(0x9A, 0xA3, 0xAD)),
-                Layer("Temporary works", "Hidden", Color.FromRgb(0xB4, 0xBC, 0xC5)),
-                Ui.Across(
-                    Ui.Button("Save the stack", () => { }),
-                    Ui.Runner("Put the model back", Ui.Stack(), _ => { }, primary: false)),
+            var layers = Ui.Stack(
+                Ui.Eyebrow("L3 - coordination"),
+                Ui.Across(Ui.Button("Scan this viewpoint", () => { }),
+                          Ui.Small("Reads what the viewpoint records. No walk of the model.")),
+                Ui.Across(Ui.Quiet("Import layers", () => { }),
+                          Ui.Quiet("Export layers", () => { }),
+                          Ui.Quiet("Bring in another model's overrides", () => { })),
                 Ui.Rule(),
-                Ui.Eyebrow("What else is going on"),
-                Ui.Small("Everything hidden or overridden that no layer above accounts for."),
-                Ui.Runner("Scan the model", Ui.Stack(), _ => { }, primary: false));
+                Layer("Clashing elements", "Red, opaque", Color.FromRgb(0xC8, 0x10, 0x2E)),
+                Layer("Level 04 only", "85% clear", Color.FromRgb(0x9A, 0xA3, 0xAD)),
+                Layer("Temporary works", "Hidden", Color.FromRgb(0xB4, 0xBC, 0xC5)),
+                Ui.Small("Later layers take precedence, so the one at the bottom is what you see."));
 
             return Deck("scenes", "appearance",
-                Bench.Surface(setup, Ui.Runner("Apply the stack", Ui.Stack(), _ => { }), stage));
+                Bench.Split(null,
+                    Bench.Pane("Viewpoints", null, views, null),
+                    Bench.Pane("Layers", null, layers, null),
+                    Ui.Foot(Ui.Primary("Apply to the model", () => { }),
+                            Ui.Quiet("Explain", () => { })),
+                    320));
         }
 
         private static UIElement Layer(string name, string what, Color paint)
