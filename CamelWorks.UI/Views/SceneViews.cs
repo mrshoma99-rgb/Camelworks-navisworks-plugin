@@ -12,6 +12,7 @@ using CamelWorks.Core.Project;
 using CamelWorks.Core.Sets;
 using CamelWorks.Core.Store;
 using CamelWorks.Nav;
+using Autodesk.Navisworks.Api;
 
 namespace CamelWorks.UI.Views
 {
@@ -443,20 +444,49 @@ namespace CamelWorks.UI.Views
                 var find = Ui.Text(string.Empty, "Find a set", null, 180);
                 var sets = Ui.Stack();
 
+                // HasSearch, not a null test on Search. Search throws on a set that has none -
+                // "Invalid operation when '!HasSearch'" - so reading it to tell the two kinds
+                // apart takes down whatever is reading it. The two places in Nav that do test it
+                // for null are inside a try, which is why they survive.
+                static string Kind(SelectionSet set)
+                {
+                    try
+                    {
+                        return set.HasSearch ? "Search" : "Selection";
+                    }
+                    catch (Exception)
+                    {
+                        // A set the host will not describe. Listed without a kind rather than
+                        // dropped: it is still a set somebody can aim a layer at.
+                        return "-";
+                    }
+                }
+
                 void Fill()
                 {
                     sets.Children.Clear();
 
                     var needle = (find.Text ?? string.Empty).Trim();
 
-                    var rows = session.Model.SetsInFolders()
-                        .Where(s => needle.Length == 0
-                                    || s.Set.DisplayName.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0
-                                    || s.Folder.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0)
-                        .Select(s => new TableRow(s, s.Set.DisplayName,
-                                                  s.Set.Search != null ? "Search" : "Selection",
-                                                  s.Folder.Length == 0 ? "-" : s.Folder))
-                        .ToList();
+                    List<TableRow> rows;
+
+                    try
+                    {
+                        rows = session.Model.SetsInFolders()
+                            .Where(s => needle.Length == 0
+                                        || s.Set.DisplayName.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0
+                                        || s.Folder.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0)
+                            .Select(s => new TableRow(s, s.Set.DisplayName, Kind(s.Set),
+                                                      s.Folder.Length == 0 ? "-" : s.Folder))
+                            .ToList();
+                    }
+                    catch (Exception error)
+                    {
+                        // The list of sets must never be what stops the screen opening. The form
+                        // above it still makes a layer from the selection.
+                        sets.Children.Add(Ui.Problem("Could not list the sets: " + Ui.Describe(error)));
+                        return;
+                    }
 
                     if (rows.Count == 0)
                     {
