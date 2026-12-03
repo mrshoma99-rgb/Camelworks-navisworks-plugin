@@ -2287,7 +2287,7 @@ namespace CamelWorks.UI.Views
                               + "Hiding is recorded at the exact level; for colour the level is inferred.")));
 
                     var add = Ui.Primary(ticked.Count == 0 ? "Add nothing" : "Add " + Ui.Count(ticked.Count, "layer"),
-                                         () => Adopt(session, origins, ticked));
+                                         () => Adopt(session, origins, ticked, progress));
                     add.IsEnabled = ticked.Count > 0;
 
                     foot.Children.Add(add);
@@ -2311,12 +2311,18 @@ namespace CamelWorks.UI.Views
                     {
                         job.Say("Reading the viewpoint's record...");
 
-                        var read = session.Viewpoints.ReadOrigins(_at);
+                        var read = session.Viewpoints.ReadOrigins(_at, seen => job.Step(seen, "records read"));
 
                         if (read == null)
                         {
                             progress.Children.Add(Ui.Problem(session.Viewpoints.LastProblem
                                                              ?? "Navisworks would not report that viewpoint."));
+                            return;
+                        }
+
+                        if (read.Stopped)
+                        {
+                            progress.Children.Add(Ui.Note("Stopped. Nothing was kept."));
                             return;
                         }
 
@@ -2411,20 +2417,39 @@ namespace CamelWorks.UI.Views
             private static string Where(List<ScannedOrigin> places) =>
                 places.Count == 1 ? places[0].Path : Ui.Count(places.Count, "place");
 
-            private void Adopt(Session session, List<List<ScannedOrigin>> origins, HashSet<int> ticked)
+            private void Adopt(Session session, List<List<ScannedOrigin>> origins, HashSet<int> ticked, Panel progress)
             {
                 var made = 0;
+                var adding = new List<AppearanceLayer>();
 
-                foreach (var index in ticked.OrderBy(i => origins[i].Min(o => o.Origin.Depth)))
+                // Reading each place's key is a host call, and one row can hold thousands of
+                // places, so it runs as a job with a progress line and a Stop.
+                Ui.Run(progress, job =>
                 {
-                    var places = origins[index];
-                    var keys = places.Select(p => p.Item.Key).Distinct().ToList();
+                    var seen = 0;
 
-                    _layers.Add(places[0].Origin.AsLayer(keys, NewId("scanned", made), Where(places)));
-                    made++;
-                }
+                    foreach (var index in ticked.OrderBy(i => origins[i].Min(o => o.Origin.Depth)))
+                    {
+                        var places = origins[index];
+                        var keys = new List<ElementKey>(places.Count);
+                        var known = new HashSet<string>(StringComparer.Ordinal);
 
-                if (made == 0) return;
+                        foreach (var place in places)
+                        {
+                            if (!job.Step(seen++, "places read")) return;
+
+                            var key = place.Item.Key;
+                            if (known.Add(key.ToString())) keys.Add(key);
+                        }
+
+                        adding.Add(places[0].Origin.AsLayer(keys, NewId("scanned", made), Where(places)));
+                        made++;
+                    }
+                });
+
+                if (made == 0 || adding.Count != made) return;
+
+                _layers.AddRange(adding);
 
                 Save(session);
                 Carry(Ui.Done("Added " + Ui.Count(made, "layer") + " from the scan."));

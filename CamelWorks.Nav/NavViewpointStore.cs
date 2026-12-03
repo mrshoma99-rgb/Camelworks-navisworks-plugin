@@ -248,12 +248,13 @@ namespace CamelWorks.Nav
         /// VisibilityOverrides.Hidden — so the level is the host's own answer, and every origin
         /// here is marked read rather than worked out.
         ///
-        /// It is also sparse and moves nothing. The records name only the nodes that carry
-        /// something, so there is no walk of the federation; the only cost is counting the geometry
-        /// under each of those few nodes, which is bounded by their subtrees.
+        /// It also moves nothing. The records name only the nodes that carry something, so there
+        /// is no walk of the federation. Each record counts as one item: counting the geometry
+        /// under each would mean a subtree walk per record, and a viewpoint can record thousands.
         /// </summary>
         /// <param name="viewId">Which viewpoint.</param>
-        public OriginReport? ReadOrigins(string viewId)
+        /// <param name="step">Called with the records read so far; false stops the read.</param>
+        public OriginReport? ReadOrigins(string viewId, Func<int, bool>? step = null)
         {
             var found = Find(viewId);
 
@@ -266,6 +267,8 @@ namespace CamelWorks.Nav
             var origins = new List<ScannedOrigin>();
             var node = 0;
             var lost = 0;
+            var read = 0;
+            var stopped = false;
 
             try
             {
@@ -273,13 +276,18 @@ namespace CamelWorks.Nav
 
                 if (hidden != null)
                     foreach (ModelItem item in hidden.Hidden)
+                    {
+                        if (step != null && !step(read++)) { stopped = true; break; }
                         if (!Add(origins, ref node, item, true, null, null)) lost++;
+                    }
 
                 var appearance = found.GetAppearanceOverrides();
 
-                if (appearance != null)
+                if (appearance != null && !stopped)
                     foreach (var over in appearance.MaterialOverrides)
                     {
+                        if (step != null && !step(read++)) { stopped = true; break; }
+
                         if (over == null || over.Item == null) continue;
 
                         var colour = NavValues.ToColour(over.Color);
@@ -312,7 +320,7 @@ namespace CamelWorks.Nav
 
             // Nothing was walked: the records name their own nodes, so there is no element count
             // to report and nothing that could have been stopped part way.
-            return new OriginReport(ordered, 0, ordered.Count, false);
+            return new OriginReport(ordered, 0, ordered.Count, stopped);
         }
 
         /// <summary>One of a viewpoint's records, as an origin at the node it names.</summary>
@@ -321,8 +329,11 @@ namespace CamelWorks.Nav
         {
             if (!(_document.Wrap(item) is IModelItem ours)) return false;
 
+            // One per record, not a count of the elements under it. Counting meant walking the
+            // subtree of every record, and a viewpoint that hides four thousand items one by one
+            // made that four thousand walks with nothing on screen to say so.
             origins.Add(new ScannedOrigin(ours, new AppearanceOrigin(
-                node++, Depth(item), Under(item), hidden, colour, transparency, isRead: true)));
+                node++, Depth(item), 1, hidden, colour, transparency, isRead: true)));
 
             return true;
         }
@@ -343,40 +354,6 @@ namespace CamelWorks.Nav
             }
 
             return depth;
-        }
-
-        /// <summary>
-        /// How many geometry elements sit under a node, itself included.
-        ///
-        /// DescendantsAndSelf is a lazy native collection, so this is a walk of that one subtree
-        /// and not of the document. It is paid once per record, and a viewpoint has a handful.
-        /// </summary>
-        private static int Under(ModelItem item)
-        {
-            try
-            {
-                NavDocument.Opened();
-
-                try
-                {
-                    var under = 0;
-
-                    foreach (ModelItem each in item.DescendantsAndSelf)
-                        if (each.HasGeometry) under++;
-
-                    return under;
-                }
-                finally
-                {
-                    NavDocument.Closed();
-                }
-            }
-            catch (Exception)
-            {
-                // A node the host will not open. One is the honest floor: the record names it, so
-                // it is at least itself.
-                return 1;
-            }
         }
 
         /// <inheritdoc />

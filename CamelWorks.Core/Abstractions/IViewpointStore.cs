@@ -47,11 +47,15 @@ namespace CamelWorks.Core.Abstractions
         /// option, which no plug-in controls.
         /// </summary>
         /// <param name="viewId">Which viewpoint.</param>
+        /// <param name="step">
+        /// Called with the number of records read so far. Returning false stops the read, and the
+        /// report says it was stopped. A viewpoint can record thousands of items one by one.
+        /// </param>
         /// <returns>
         /// What it records, or null when the viewpoint is not there or the host would not report
         /// it, with <see cref="LastProblem"/> saying which.
         /// </returns>
-        OriginReport? ReadOrigins(string viewId);
+        OriginReport? ReadOrigins(string viewId, Func<int, bool>? step = null);
 
         /// <summary>Rename a saved viewpoint.</summary>
         bool Rename(string viewId, string newName);

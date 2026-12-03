@@ -164,7 +164,7 @@ namespace CamelWorks.Core.Testing
         }
 
         /// <inheritdoc />
-        public OriginReport? ReadOrigins(string viewId)
+        public OriginReport? ReadOrigins(string viewId, Func<int, bool>? step = null)
         {
             var found = FindView(viewId);
 
