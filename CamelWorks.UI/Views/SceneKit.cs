@@ -2077,6 +2077,7 @@ namespace CamelWorks.UI.Views
                 OriginReport? report = null;
                 string? readAt = null;
                 var fromRecord = false;
+                string? unmatched = null;
                 var ticked = new HashSet<int>();
 
                 void DrawFound()
@@ -2092,14 +2093,17 @@ namespace CamelWorks.UI.Views
                         return;
                     }
 
-                    var origins = report.Origins;
+                    var origins = Grouped(report.Origins);
 
                     if (origins.Count == 0)
                     {
                         // A saved viewpoint holds hidden items and colours only when Navisworks was
                         // set to save them at the time, and both options are off by default. An
                         // empty record is the usual answer, not a failure, so say what to do next.
-                        var why = fromRecord
+                        var why = fromRecord && unmatched != null
+                            ? KitLook.Hint(unmatched + " None of them could be turned into a layer. Scan "
+                                           + "\"The model as it stands now\" instead, and report this.")
+                            : fromRecord
                             ? KitLook.Hint("The record of " + SceneName() + " lists no hidden items and no colour or "
                                            + "transparency overrides. Navisworks only records them when \"Save "
                                            + "Hide/Required Attributes\" and \"Override Material\" were on when the "
@@ -2118,10 +2122,12 @@ namespace CamelWorks.UI.Views
                     for (var i = 0; i < origins.Count; i++)
                     {
                         var index = i;
-                        var origin = origins[i].Origin;
+                        var places = origins[i];
+                        var origin = places[0].Origin;
+                        var placed = Where(places);
 
                         var box = new CheckBox { IsChecked = ticked.Contains(index), VerticalAlignment = VerticalAlignment.Center };
-                        AutomationProperties.SetName(box, "Add " + origins[i].Path);
+                        AutomationProperties.SetName(box, "Add " + placed);
                         box.Checked += (_, __) => { ticked.Add(index); DrawFound(); };
                         box.Unchecked += (_, __) => { ticked.Remove(index); DrawFound(); };
 
@@ -2138,15 +2144,19 @@ namespace CamelWorks.UI.Views
                         row.Children.Add(KitLook.At(box, 0, 0));
                         row.Children.Add(KitLook.At(KitLook.Swatch(origin.Colour, origin.IsHidden), 0, 1));
 
-                        var path = KitLook.Mono(origins[i].Path);
+                        var path = KitLook.Mono(placed);
                         path.VerticalAlignment = VerticalAlignment.Center;
+
+                        if (places.Count > 1)
+                            path.ToolTip = string.Join("\n", places.Take(12).Select(p => p.Path))
+                                           + (places.Count > 12 ? "\n..." : string.Empty);
                         row.Children.Add(KitLook.At(path, 0, 2));
 
                         var kindText = KitLook.Hint(kind);
                         kindText.VerticalAlignment = VerticalAlignment.Center;
                         row.Children.Add(KitLook.At(kindText, 0, 3));
 
-                        var items = KitLook.Mono(origin.Covers.ToString("N0", CultureInfo.InvariantCulture));
+                        var items = KitLook.Mono(places.Sum(p => p.Origin.Covers).ToString("N0", CultureInfo.InvariantCulture));
                         items.HorizontalAlignment = HorizontalAlignment.Right;
                         items.VerticalAlignment = VerticalAlignment.Center;
                         row.Children.Add(KitLook.At(items, 0, 4));
@@ -2198,16 +2208,17 @@ namespace CamelWorks.UI.Views
 
                     frame.Tint(Border.BorderBrushProperty, "Bd");
 
-                    var exact = origins.All(o => o.Origin.IsRead);
+                    var exact = origins.All(g => g.All(o => o.Origin.IsRead));
 
                     found.Children.Add(KitLook.Box(
                         head,
                         readAt == null ? null : KitLook.Hint(readAt),
+                        unmatched == null ? null : Ui.Note(unmatched),
                         frame,
                         KitLook.Hint(exact
-                            ? "Each row becomes one layer, named after where the override was applied. "
+                            ? "Each row becomes one layer. Places with the same override are one row. "
                               + "Read from the viewpoint's record, so the level is exact."
-                            : "Each row becomes one layer, named after where the override was applied. "
+                            : "Each row becomes one layer. Places with the same override are one row. "
                               + "Hiding is recorded at the exact level; for colour the level is inferred.")));
 
                     var add = Ui.Primary(ticked.Count == 0 ? "Add nothing" : "Add " + Ui.Count(ticked.Count, "layer"),
@@ -2227,6 +2238,7 @@ namespace CamelWorks.UI.Views
                     report = null;
                     readAt = null;
                     fromRecord = record.IsChecked == true && _at != null;
+                    unmatched = null;
                     ticked.Clear();
                     DrawFound();
 
@@ -2245,8 +2257,7 @@ namespace CamelWorks.UI.Views
 
                         report = read;
 
-                        if (session.Viewpoints.LastProblem != null)
-                            progress.Children.Add(Ui.Note(session.Viewpoints.LastProblem));
+                        unmatched = session.Viewpoints.LastProblem;
                     }
                     else
                     {
@@ -2302,14 +2313,49 @@ namespace CamelWorks.UI.Views
             /// scan reports deepest first; the other way round, a storey-wide colour would sit above
             /// one applied to a branch inside it.
             /// </summary>
-            private void Adopt(Session session, IReadOnlyList<ScannedOrigin> origins, HashSet<int> ticked)
+            /// <summary>
+            /// The scan's places, one group per override.
+            ///
+            /// A viewpoint's record lists every item it hides one by one, so four thousand hidden
+            /// items would otherwise be four thousand rows and four thousand layers. The same state
+            /// in several places is one decision, and one layer can target all of them.
+            /// </summary>
+            private static List<List<ScannedOrigin>> Grouped(IReadOnlyList<ScannedOrigin> origins)
+            {
+                var groups = new List<List<ScannedOrigin>>();
+                var index = new Dictionary<string, List<ScannedOrigin>>(StringComparer.Ordinal);
+
+                foreach (var origin in origins)
+                {
+                    var state = origin.Origin.Describe();
+
+                    if (!index.TryGetValue(state, out var group))
+                    {
+                        group = new List<ScannedOrigin>();
+                        index[state] = group;
+                        groups.Add(group);
+                    }
+
+                    group.Add(origin);
+                }
+
+                return groups;
+            }
+
+            /// <summary>Where a group's override was applied, as a row reads it.</summary>
+            private static string Where(List<ScannedOrigin> places) =>
+                places.Count == 1 ? places[0].Path : Ui.Count(places.Count, "place");
+
+            private void Adopt(Session session, List<List<ScannedOrigin>> origins, HashSet<int> ticked)
             {
                 var made = 0;
 
-                foreach (var index in ticked.OrderBy(i => origins[i].Origin.Depth))
+                foreach (var index in ticked.OrderBy(i => origins[i].Min(o => o.Origin.Depth)))
                 {
-                    var place = origins[index];
-                    _layers.Add(place.Origin.AsLayer(new[] { place.Item.Key }, NewId("scanned", made), place.Path));
+                    var places = origins[index];
+                    var keys = places.Select(p => p.Item.Key).Distinct().ToList();
+
+                    _layers.Add(places[0].Origin.AsLayer(keys, NewId("scanned", made), Where(places)));
                     made++;
                 }
 

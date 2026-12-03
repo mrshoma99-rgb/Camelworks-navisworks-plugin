@@ -283,6 +283,9 @@ namespace CamelWorks.Nav
     {
         private readonly Dictionary<string, ModelItem> _index = new Dictionary<string, ModelItem>(StringComparer.Ordinal);
         private readonly List<NavModelSource> _models = new List<NavModelSource>();
+        /// <summary>Each model's root item, for matching items that carry no Model of their own.</summary>
+        private List<KeyValuePair<NavModelSource, ModelItem>>? _roots;
+        private int _rootsFor;
         private bool _indexed;
 
         /// <summary>
@@ -940,24 +943,87 @@ namespace CamelWorks.Nav
 
         private NavModelSource? ModelFor(ModelItem item)
         {
-            var model = item.Model;
-            if (model == null) return null;
-
-            foreach (var source in _models)
-                if (ReferenceEquals(source.Model, model)) return source;
+            var found = Match(item);
+            if (found != null) return found;
 
             // A model that appeared without the generation being bumped. Rescanning here rather
             // than dropping the item, since losing elements silently is the worse failure.
             Rescan();
 
+            return Match(item);
+        }
+
+        /// <summary>
+        /// The loaded model an item belongs to.
+        ///
+        /// The item's own Model is tried first, compared by value as well as by reference: the
+        /// host can hand back a new managed wrapper for the same native model. Items that come from
+        /// somewhere other than a walk of the tree - a saved viewpoint's hidden items and material
+        /// overrides - may carry no Model of their own, so the item's ancestors are walked up to
+        /// the root that has one, or that is a model's root item.
+        /// </summary>
+        private NavModelSource? Match(ModelItem item)
+        {
+            var direct = Same(item.Model);
+            if (direct != null) return direct;
+
+            try
+            {
+                foreach (ModelItem above in item.Ancestors)
+                {
+                    var byModel = Same(above.Model);
+                    if (byModel != null) return byModel;
+
+                    foreach (var pair in ModelRoots())
+                        if (pair.Value.Equals(above)) return pair.Key;
+                }
+            }
+            catch (Exception)
+            {
+                // An item the host will not walk up from. Null, and the caller counts it.
+            }
+
+            return null;
+        }
+
+        /// <summary>Each loaded model's root item, read once per model list.</summary>
+        private List<KeyValuePair<NavModelSource, ModelItem>> ModelRoots()
+        {
+            if (_roots != null && _rootsFor == _models.Count) return _roots;
+
+            var roots = new List<KeyValuePair<NavModelSource, ModelItem>>();
+
             foreach (var source in _models)
-                if (ReferenceEquals(source.Model, model)) return source;
+            {
+                try
+                {
+                    var root = source.Model.RootItem;
+                    if (root != null) roots.Add(new KeyValuePair<NavModelSource, ModelItem>(source, root));
+                }
+                catch (Exception)
+                {
+                    // A model the host will not give a root for is matched by its Model only.
+                }
+            }
+
+            _roots = roots;
+            _rootsFor = _models.Count;
+            return roots;
+        }
+
+        private NavModelSource? Same(Model? model)
+        {
+            if (model == null) return null;
+
+            foreach (var source in _models)
+                if (ReferenceEquals(source.Model, model) || source.Model.Equals(model)) return source;
 
             return null;
         }
 
         private void Rescan()
         {
+            _roots = null;
             _models.Clear();
 
             foreach (Model model in Document.Models)
