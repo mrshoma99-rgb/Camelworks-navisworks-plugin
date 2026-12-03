@@ -2143,6 +2143,7 @@ namespace CamelWorks.UI.Views
                 string? readAt = null;
                 var fromRecord = false;
                 string? unmatched = null;
+                List<List<ScannedOrigin>>? groups = null;
                 var ticked = new HashSet<int>();
 
                 void DrawFound()
@@ -2158,7 +2159,7 @@ namespace CamelWorks.UI.Views
                         return;
                     }
 
-                    var origins = Grouped(report.Origins);
+                    var origins = groups ?? (groups = Grouped(report.Origins));
 
                     if (origins.Count == 0)
                     {
@@ -2301,6 +2302,7 @@ namespace CamelWorks.UI.Views
                 var run = Ui.Runner("Scan", progress, job =>
                 {
                     report = null;
+                    groups = null;
                     readAt = null;
                     fromRecord = record.IsChecked == true && _at != null;
                     unmatched = null;
@@ -2350,7 +2352,10 @@ namespace CamelWorks.UI.Views
                         readAt = reading.Describe(session.NowTicks);
                     }
 
-                    for (var j = 0; j < report.Origins.Count; j++) ticked.Add(j);
+                    // Ticks are per row, and a row is a group of records with the same override.
+                    // Grouped once here rather than on every redraw of the list.
+                    groups = Grouped(report.Origins);
+                    for (var j = 0; j < groups.Count; j++) ticked.Add(j);
                     DrawFound();
                 });
 
