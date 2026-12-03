@@ -51,21 +51,36 @@ namespace CamelWorks.UI.Views
             internal bool Creates { get; }
         }
 
-        /// <summary>A folder heading's live parts, updated when a tick changes.</summary>
-        private sealed class FolderHead
+        /// <summary>A folder heading in the viewpoint list, with the viewpoints under it.</summary>
+        private sealed class FolderItem
         {
-            internal FolderHead(Button mark, TextBlock count, List<SavedView> views)
+            internal FolderItem(string name, List<ViewItem> views)
             {
-                Mark = mark;
-                Count = count;
+                Name = name;
                 Views = views;
             }
 
-            internal Button Mark { get; }
+            internal string Name { get; }
 
-            internal TextBlock Count { get; }
+            internal List<ViewItem> Views { get; }
+        }
 
-            internal List<SavedView> Views { get; }
+        /// <summary>A viewpoint in the list, as an object so the list can redraw its row by identity.</summary>
+        private sealed class ViewItem
+        {
+            internal ViewItem(SavedView view) => View = view;
+
+            internal SavedView View { get; }
+
+            internal FolderItem? Folder { get; set; }
+        }
+
+        /// <summary>A line in place of the list: nothing saved, or nothing matching.</summary>
+        private sealed class NoteItem
+        {
+            internal NoteItem(string text) => Text = text;
+
+            internal string Text { get; }
         }
 
         private sealed class ViewpointsScreen
@@ -91,8 +106,6 @@ namespace CamelWorks.UI.Views
             private readonly ContentControl _host = new ContentControl();
             private readonly List<SavedView> _views = new List<SavedView>();
             private readonly HashSet<string> _ticked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            private readonly Dictionary<string, Border> _rowFrames = new Dictionary<string, Border>(StringComparer.OrdinalIgnoreCase);
-            private readonly List<FolderHead> _heads = new List<FolderHead>();
 
             private Session? _session;
             private string _at = "rename";
@@ -119,10 +132,12 @@ namespace CamelWorks.UI.Views
             /// <summary>A line for the page to show when it is next drawn.</summary>
             private UIElement? _carried;
 
-            private StackPanel? _list;
-
-            /// <summary>True while ticks are being synced to the boxes, so the boxes do not echo back.</summary>
-            private bool _syncing;
+            /// <summary>
+            /// The viewpoint list. Only the rows on screen are built, and a tick or a click redraws
+            /// the rows it changes. Building every row on every click was most of the delay here.
+            /// </summary>
+            private BoardList? _list;
+            private Border? _actionsHost;
             private Border? _tickedPill;
             private Border? _bar;
 
@@ -201,7 +216,8 @@ namespace CamelWorks.UI.Views
 
                 var cards = SceneKit.KitLook.Columns(SceneKit.KitLook.Fill, SceneKit.KitLook.Px(12), SceneKit.KitLook.Px(400));
                 cards.Children.Add(SceneKit.KitLook.At(ViewpointsCard(session), 0, 0));
-                cards.Children.Add(SceneKit.KitLook.At(ActionsCard(session), 0, 2));
+                _actionsHost = new Border { Child = ActionsCard(session) };
+                cards.Children.Add(SceneKit.KitLook.At(_actionsHost, 0, 2));
                 root.Children.Add(SceneKit.KitLook.At(cards, 1));
 
                 _bar = new Border { Margin = new Thickness(0, 12, 0, 0) }.Wearing("CardStyle");
@@ -227,17 +243,17 @@ namespace CamelWorks.UI.Views
                 var verbs = SceneKit.KitLook.Across(all, none);
                 verbs.VerticalAlignment = VerticalAlignment.Center;
 
-                _list = new StackPanel();
+                _list = new BoardList(item => Row(session, item));
 
                 var filter = Ui.Find("Filter by name or folder", needle =>
                 {
                     _needle = (needle ?? string.Empty).Trim();
-                    FillList(session);
+                    FillList();
                 }, 280);
                 filter.HorizontalAlignment = HorizontalAlignment.Stretch;
                 filter.Text = _needle;
 
-                FillList(session);
+                FillList();
 
                 var columns = RowGrid();
                 columns.Margin = new Thickness(30, 8, 12, 6);
@@ -251,12 +267,7 @@ namespace CamelWorks.UI.Views
                     SceneKit.KitLook.Across(SceneKit.KitLook.Caps("Viewpoints"), _tickedPill), verbs), 0));
                 grid.Children.Add(SceneKit.KitLook.At(SceneKit.KitLook.Band(filter), 1));
                 grid.Children.Add(SceneKit.KitLook.At(columns, 2));
-
-                grid.Children.Add(SceneKit.KitLook.At(new ScrollViewer
-                {
-                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                    Content = Ui.Loose(_list),
-                }, 3));
+                grid.Children.Add(SceneKit.KitLook.At(_list, 3));
 
                 grid.Children.Add(SceneKit.KitLook.At(SceneKit.KitLook.Band(SceneKit.KitLook.Hint(
                     "Selecting one viewpoint applies it. Ticking several does not move the camera."),
@@ -275,19 +286,16 @@ namespace CamelWorks.UI.Views
                                   || (v.Folder ?? string.Empty).IndexOf(_needle, StringComparison.OrdinalIgnoreCase) >= 0)
                       .ToList();
 
-            private void FillList(Session session)
+            private void FillList()
             {
                 if (_list == null) return;
 
-                _list.Children.Clear();
-                _rowFrames.Clear();
-                _heads.Clear();
+                var items = new List<object>();
 
                 if (_views.Count == 0)
                 {
-                    var none = SceneKit.KitLook.Hint("This model has no saved viewpoints. Use Save current view to make one.");
-                    none.Margin = new Thickness(12);
-                    _list.Children.Add(none);
+                    items.Add(new NoteItem("This model has no saved viewpoints. Use Save current view to make one."));
+                    _list.ItemsSource = items;
                     return;
                 }
 
@@ -295,56 +303,81 @@ namespace CamelWorks.UI.Views
 
                 if (shown.Count == 0)
                 {
-                    var nothing = SceneKit.KitLook.Hint("No viewpoint matches that.");
-                    nothing.Margin = new Thickness(12);
-                    _list.Children.Add(nothing);
+                    items.Add(new NoteItem("No viewpoint matches that."));
+                    _list.ItemsSource = items;
                     return;
                 }
 
                 // Grouped under the folder each viewpoint is in, in the order the host lists them.
-                var groups = new List<KeyValuePair<string, List<SavedView>>>();
+                FolderItem? folder = null;
 
                 foreach (var view in shown)
                 {
                     var name = string.IsNullOrEmpty(view.Folder) ? "No folder" : view.Folder!;
 
-                    if (groups.Count > 0 && string.Equals(groups[groups.Count - 1].Key, name, StringComparison.Ordinal))
-                        groups[groups.Count - 1].Value.Add(view);
-                    else
-                        groups.Add(new KeyValuePair<string, List<SavedView>>(name, new List<SavedView> { view }));
+                    if (folder == null || !string.Equals(folder.Name, name, StringComparison.Ordinal))
+                    {
+                        folder = new FolderItem(name, new List<ViewItem>());
+                        items.Add(folder);
+                    }
+
+                    var row = new ViewItem(view) { Folder = folder };
+                    folder.Views.Add(row);
+                    items.Add(row);
                 }
 
-                foreach (var group in groups)
+                _list.ItemsSource = items;
+            }
+
+            private UIElement? Row(Session session, object item)
+            {
+                switch (item)
                 {
-                    _list.Children.Add(FolderRow(group.Key, group.Value));
-                    foreach (var view in group.Value) _list.Children.Add(ViewRow(session, view));
+                    case NoteItem note:
+                        var text = SceneKit.KitLook.Hint(note.Text);
+                        text.Margin = new Thickness(12);
+                        return text;
+
+                    case FolderItem folder:
+                        return FolderRow(folder);
+
+                    case ViewItem view:
+                        return ViewRow(session, view);
+
+                    default:
+                        return null;
                 }
             }
 
-            private UIElement FolderRow(string name, List<SavedView> views)
+            private UIElement FolderRow(FolderItem folder)
             {
+                var on = folder.Views.Count(v => _ticked.Contains(v.View.Id));
+                var all = on == folder.Views.Count;
+
                 var mark = new Button
                 {
                     Width = 20,
                     Height = 20,
                     Padding = new Thickness(0),
                     FontSize = 11,
+                    Content = all ? "\u2713" : string.Empty,
                 }.Wearing("Btn");
 
-                var count = SceneKit.KitLook.Lbl(string.Empty);
-                count.VerticalAlignment = VerticalAlignment.Center;
-
-                var head = new FolderHead(mark, count, views);
-                _heads.Add(head);
+                AutomationProperties.SetName(mark, (all ? "Untick everything in " : "Tick everything in ") + folder.Name);
 
                 mark.Click += (_, __) =>
                 {
-                    var all = views.All(v => _ticked.Contains(v.Id));
-                    foreach (var view in views) Tick(view.Id, !all);
+                    foreach (var view in folder.Views) Tick(view.View.Id, !all);
+                    Redraw(folder);
+                    foreach (var view in folder.Views) Redraw(view);
                     Ticked();
                 };
 
-                var caption = SceneKit.KitLook.Caps(name);
+                var count = SceneKit.KitLook.Lbl(on.ToString(CultureInfo.InvariantCulture) + " of "
+                                                 + folder.Views.Count.ToString(CultureInfo.InvariantCulture));
+                count.VerticalAlignment = VerticalAlignment.Center;
+
+                var caption = SceneKit.KitLook.Caps(folder.Name);
                 caption.VerticalAlignment = VerticalAlignment.Center;
                 caption.Margin = new Thickness(8, 0, 8, 0);
 
@@ -362,26 +395,13 @@ namespace CamelWorks.UI.Views
 
                 band.Tint(Border.BackgroundProperty, "Card2");
                 band.Tint(Border.BorderBrushProperty, "Bd");
-
-                MarkHead(head);
                 return band;
             }
 
-            private void MarkHead(FolderHead head)
+            private UIElement ViewRow(Session session, ViewItem item)
             {
-                var on = head.Views.Count(v => _ticked.Contains(v.Id));
-                var all = on == head.Views.Count;
+                var view = item.View;
 
-                head.Mark.Content = all ? "✓" : string.Empty;
-                head.Count.Text = on.ToString(CultureInfo.InvariantCulture) + " of "
-                                  + head.Views.Count.ToString(CultureInfo.InvariantCulture);
-
-                AutomationProperties.SetName(head.Mark, (all ? "Untick everything in " : "Tick everything in ")
-                                                        + (head.Views.Count > 0 ? head.Views[0].Folder ?? "No folder" : string.Empty));
-            }
-
-            private UIElement ViewRow(Session session, SavedView view)
-            {
                 var tick = new CheckBox
                 {
                     IsChecked = _ticked.Contains(view.Id),
@@ -390,8 +410,13 @@ namespace CamelWorks.UI.Views
 
                 AutomationProperties.SetName(tick, "Tick " + view.Name);
 
-                tick.Checked += (_, __) => { if (!_syncing) { Tick(view.Id, true); Ticked(); } };
-                tick.Unchecked += (_, __) => { if (!_syncing) { Tick(view.Id, false); Ticked(); } };
+                tick.Click += (_, __) =>
+                {
+                    Tick(view.Id, tick.IsChecked == true);
+                    Redraw(item);
+                    if (item.Folder != null) Redraw(item.Folder);
+                    Ticked();
+                };
 
                 var name = new Button
                 {
@@ -415,8 +440,10 @@ namespace CamelWorks.UI.Views
                     var was = _current;
                     _current = view.Id;
 
-                    if (was != null && _rowFrames.TryGetValue(was, out var old)) Paint(old, was);
-                    if (_rowFrames.TryGetValue(view.Id, out var now)) Paint(now, view.Id);
+                    if (_list == null) return;
+
+                    foreach (var other in _list.Items)
+                        if (other is ViewItem row && (row.View.Id == was || row.View.Id == view.Id)) Redraw(row);
                 };
 
                 var appearance = SceneKit.KitLook.Lbl(Appearance(view));
@@ -434,34 +461,21 @@ namespace CamelWorks.UI.Views
                     BorderThickness = new Thickness(3, 1, 0, 0),
                 };
 
-                _rowFrames[view.Id] = frame;
-                Paint(frame, view.Id);
+                // Ticked rows are washed; the applied one also carries the accent rule.
+                if (_ticked.Contains(view.Id)) frame.Tint(Border.BackgroundProperty, "AccentWash");
+                if (string.Equals(view.Id, _current, StringComparison.OrdinalIgnoreCase))
+                    frame.Tint(Border.BorderBrushProperty, "Accent");
+
                 return frame;
             }
+
+            private void Redraw(object item) => _list?.Redraw(item);
 
             private static string Appearance(SavedView view)
             {
                 if (view.HasOverrides && view.HasRedlines) return "carries overrides, redlines";
                 if (view.HasOverrides) return "carries overrides";
                 return view.HasRedlines ? "has redlines" : string.Empty;
-            }
-
-            /// <summary>Ticked rows are washed; the applied one also carries the accent rule.</summary>
-            private void Paint(Border frame, string id)
-            {
-                if (_ticked.Contains(id)) frame.Tint(Border.BackgroundProperty, "AccentWash");
-                else frame.Background = null;
-
-                if (string.Equals(id, _current, StringComparison.OrdinalIgnoreCase))
-                {
-                    frame.Tint(Border.BorderBrushProperty, "Accent");
-                    frame.BorderThickness = new Thickness(3, 1, 0, 0);
-                }
-                else
-                {
-                    frame.BorderBrush = null;
-                    frame.BorderThickness = new Thickness(3, 1, 0, 0);
-                }
             }
 
             private void Tick(string id, bool on)
@@ -473,48 +487,20 @@ namespace CamelWorks.UI.Views
             /// <summary>Tick or untick everything the filter shows.</summary>
             private void TickShown(bool on)
             {
-                if (_session == null) return;
-
                 foreach (var view in Shown()) Tick(view.Id, on);
 
-                FillList(_session);
+                // Rows not on screen are drawn from the ticks when they are scrolled to, so only
+                // the ones on screen need drawing again.
+                _list?.Items.Refresh();
                 Ticked();
             }
 
-            /// <summary>After ticks change: rows, folder heads, the pill and the bar.</summary>
+            /// <summary>After ticks change: the pill and the bar.</summary>
             private void Ticked()
             {
-                _syncing = true;
-
-                try
-                {
-                    SyncRows();
-                }
-                finally
-                {
-                    _syncing = false;
-                }
-
-                foreach (var head in _heads) MarkHead(head);
-
                 if (_tickedPill?.Child is TextBlock text) text.Text = TickedText();
 
                 if (_session != null) RedrawBar(_session);
-            }
-
-            private void SyncRows()
-            {
-                foreach (var pair in _rowFrames)
-                {
-                    Paint(pair.Value, pair.Key);
-
-                    if (pair.Value.Child is Grid grid
-                        && grid.Children.OfType<CheckBox>().FirstOrDefault() is CheckBox box)
-                    {
-                        var want = _ticked.Contains(pair.Key);
-                        if (box.IsChecked != want) box.IsChecked = want;
-                    }
-                }
             }
 
             private string TickedText() =>
@@ -590,7 +576,17 @@ namespace CamelWorks.UI.Views
                 {
                     if (_at == action.Id) return;
                     _at = action.Id;
-                    Draw();
+
+                    // Only the actions card and the bar change; the viewpoint list stays as it is.
+                    if (_actionsHost == null)
+                    {
+                        Draw();
+                        return;
+                    }
+
+                    _said = new StackPanel();
+                    _actionsHost.Child = ActionsCard(session);
+                    RedrawBar(session);
                 };
 
                 var frame = new Border { Child = button, BorderThickness = new Thickness(3, 0, 0, 0) };

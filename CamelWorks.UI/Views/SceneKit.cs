@@ -436,8 +436,15 @@ namespace CamelWorks.UI.Views
                     _scenes.Add(new KitScene(view.Id, view.Name, view.Folder, view.HasOverrides,
                                              StackLibrary.Read(store, view.Id).Count));
 
+                _onViewpoint = session.Viewpoints.OnViewpoint;
+                ReloadLayers(session);
+            }
+
+            /// <summary>The selected viewpoint's layers only, without listing the viewpoints again.</summary>
+            private void ReloadLayers(Session session)
+            {
                 _layers.Clear();
-                _layers.AddRange(StackLibrary.Read(store, _at));
+                _layers.AddRange(StackLibrary.Read(Section(session), _at));
 
                 _picked.RemoveWhere(id => _layers.All(l => l.Id != id));
             }
@@ -507,13 +514,20 @@ namespace CamelWorks.UI.Views
 
                 if (_follow == Follows[2]) return;
                 if (id == null || !_onMain || id == _at) return;
-                if (_scenes.All(s => s.Id != id)) Reload(session);
-                if (_scenes.All(s => s.Id != id)) return;
-
-                _at = id;
-                _picked.Clear();
-                Reload(session);
-                ShowMain();
+                if (_scenes.All(s => s.Id != id))
+                {
+                    // A viewpoint this list has not seen: saved since the tab opened.
+                    Reload(session);
+                    if (_scenes.All(s => s.Id != id)) return;
+                    _at = id;
+                    _picked.Clear();
+                    ReloadLayers(session);
+                    ShowMain();
+                }
+                else
+                {
+                    Select(session, id);
+                }
 
                 if (_follow == Follows[1] && _layers.Count > 0) Apply(session);
             }
@@ -745,6 +759,12 @@ namespace CamelWorks.UI.Views
 
             private StackPanel? _rows;
             private Border? _bar;
+            private BoardList? _viewList;
+            private Border? _layersHost;
+            private string _viewNeedle = string.Empty;
+
+            /// <summary>The viewpoint Navisworks is on, read once per reload rather than per row.</summary>
+            private string? _onViewpoint;
             private Panel? _prompt;
             private TextBlock? _headLabel;
             private Border? _headPill;
@@ -779,7 +799,8 @@ namespace CamelWorks.UI.Views
 
                 var cards = KitLook.Columns(KitLook.Px(320), KitLook.Px(12), KitLook.Fill);
                 cards.Children.Add(KitLook.At(ViewpointsCard(session), 0, 0));
-                cards.Children.Add(KitLook.At(LayersCard(session), 0, 2));
+                _layersHost = new Border { Child = LayersCard(session) };
+                cards.Children.Add(KitLook.At(_layersHost, 0, 2));
                 root.Children.Add(KitLook.At(cards, 1));
 
                 _bar = new Border { Margin = new Thickness(0, 12, 0, 0) }.Wearing("CardStyle");
@@ -796,11 +817,19 @@ namespace CamelWorks.UI.Views
 
             private UIElement ViewpointsCard(Session session)
             {
-                var list = new StackPanel();
-                var filter = Ui.Find("Filter viewpoints", needle => FillViews(session, list, needle), 280);
-                filter.HorizontalAlignment = HorizontalAlignment.Stretch;
+                // Only the rows on screen are built, and a click redraws the two rows it changes.
+                // Building all of them on every click was most of the delay in this tab.
+                _viewList = new BoardList(item => ViewItem(session, item));
 
-                FillViews(session, list, string.Empty);
+                var filter = Ui.Find("Filter viewpoints", needle =>
+                {
+                    _viewNeedle = (needle ?? string.Empty).Trim();
+                    FillViews();
+                }, 280);
+                filter.HorizontalAlignment = HorizontalAlignment.Stretch;
+                filter.Text = _viewNeedle;
+
+                FillViews();
 
                 var grid = KitLook.Rows(KitLook.Auto, KitLook.Auto, KitLook.Fill, KitLook.Auto);
 
@@ -810,12 +839,7 @@ namespace CamelWorks.UI.Views
                     null), 0));
 
                 grid.Children.Add(KitLook.At(KitLook.Band(filter), 1));
-
-                grid.Children.Add(KitLook.At(new ScrollViewer
-                {
-                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                    Content = list,
-                }, 2));
+                grid.Children.Add(KitLook.At(_viewList, 2));
 
                 grid.Children.Add(KitLook.At(KitLook.Band(KitLook.Hint(
                     "The number is how many layers that viewpoint has. Layers are saved in the "
@@ -824,44 +848,63 @@ namespace CamelWorks.UI.Views
                 return KitLook.Card(grid);
             }
 
-            private void FillViews(Session session, StackPanel list, string needle)
+            /// <summary>A folder heading in the viewpoint list.</summary>
+            private sealed class KitHeading
             {
-                list.Children.Clear();
+                internal KitHeading(string name) => Name = name;
 
-                var wanted = (needle ?? string.Empty).Trim();
+                internal string Name { get; }
+            }
+
+            private void FillViews()
+            {
+                if (_viewList == null) return;
+
+                var wanted = _viewNeedle;
 
                 var shown = _scenes.Where(s => wanted.Length == 0
                                                || s.Name.IndexOf(wanted, StringComparison.OrdinalIgnoreCase) >= 0
                                                || (s.Folder ?? string.Empty).IndexOf(wanted, StringComparison.OrdinalIgnoreCase) >= 0)
                                    .ToList();
 
-                if (shown.Count == 0)
-                {
-                    var none = KitLook.Hint("No viewpoint matches that.");
-                    none.Margin = new Thickness(12);
-                    list.Children.Add(none);
-                    return;
-                }
+                var items = new List<object>();
+
+                if (shown.Count == 0) items.Add(new KitHeading(string.Empty));
 
                 // Grouped under their folder, in the order the host lists them.
                 foreach (var folder in shown.GroupBy(s => s.Folder ?? string.Empty))
                 {
-                    if (folder.Key.Length > 0)
+                    if (folder.Key.Length > 0) items.Add(new KitHeading(folder.Key));
+                    items.AddRange(folder);
+                }
+
+                _viewList.ItemsSource = items;
+            }
+
+            private UIElement? ViewItem(Session session, object item)
+            {
+                if (item is KitHeading heading)
+                {
+                    if (heading.Name.Length == 0)
                     {
-                        var heading = KitLook.Caps(folder.Key);
-                        heading.Margin = new Thickness(12, 10, 12, 4);
-                        list.Children.Add(heading);
+                        var none = KitLook.Hint("No viewpoint matches that.");
+                        none.Margin = new Thickness(12);
+                        return none;
                     }
 
-                    foreach (var scene in folder) list.Children.Add(ViewRow(session, scene));
+                    var caps = KitLook.Caps(heading.Name);
+                    caps.Margin = new Thickness(12, 10, 12, 4);
+                    return caps;
                 }
+
+                return item is KitScene scene ? ViewRow(session, scene) : null;
             }
 
             private UIElement ViewRow(Session session, KitScene scene)
             {
                 var note = scene.Id == null
                     ? "default view"
-                    : scene.Id == session.Viewpoints.OnViewpoint ? "open in Navisworks" : "saved viewpoint";
+                    : scene.Id == _onViewpoint ? "open in Navisworks" : "saved viewpoint";
 
                 var grid = KitLook.Columns(KitLook.Fill, KitLook.Px(34));
                 grid.Children.Add(KitLook.At(Ui.Stack(KitLook.Body(scene.Name), KitLook.Mono(note)), 0, 0));
@@ -882,15 +925,7 @@ namespace CamelWorks.UI.Views
                 button.Padding = new Thickness(string.IsNullOrEmpty(scene.Folder) ? 12 : 24, 6, 12, 6);
                 AutomationProperties.SetName(button, scene.Name);
 
-                button.Click += (_, __) =>
-                {
-                    if (scene.Id == _at) return;
-
-                    _at = scene.Id;
-                    _picked.Clear();
-                    Reload(session);
-                    ShowMain();
-                };
+                button.Click += (_, __) => Select(session, scene.Id);
 
                 var frame = new Border { Child = button, BorderThickness = new Thickness(3, 0, 0, 0) };
 
@@ -902,6 +937,36 @@ namespace CamelWorks.UI.Views
 
                 return frame;
             }
+
+            /// <summary>
+            /// Show another viewpoint's layers.
+            ///
+            /// Only what changes is redrawn: the two rows whose highlight moves, the layers card
+            /// and the bar. The viewpoint list is not read from the host again.
+            /// </summary>
+            private void Select(Session session, string? id)
+            {
+                if (id == _at) return;
+
+                var was = _at;
+                _at = id;
+                _picked.Clear();
+                ReloadLayers(session);
+
+                if (_viewList != null && _layersHost != null && _onMain)
+                {
+                    foreach (var item in _viewList.Items)
+                        if (item is KitScene scene && (scene.Id == was || scene.Id == id)) _viewList.Redraw(scene);
+
+                    _said = new StackPanel();
+                    _layersHost.Child = LayersCard(session);
+                    RedrawBar(session);
+                    return;
+                }
+
+                ShowMain();
+            }
+
 
             // ---------------------------------------------------------------------------------
             // Layers
