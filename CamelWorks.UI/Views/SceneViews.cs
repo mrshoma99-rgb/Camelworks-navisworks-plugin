@@ -11,6 +11,7 @@ using CamelWorks.Core.Identity;
 using CamelWorks.Core.Project;
 using CamelWorks.Core.Sets;
 using CamelWorks.Core.Store;
+using CamelWorks.Nav;
 
 namespace CamelWorks.UI.Views
 {
@@ -180,6 +181,7 @@ namespace CamelWorks.UI.Views
 
                 _detail.Children.Add(Ui.Eyebrow(SceneName()));
 
+                _detail.Children.Add(Adding(session));
                 _detail.Children.Add(Scanning(session));
                 _detail.Children.Add(Files(session));
 
@@ -418,6 +420,208 @@ namespace CamelWorks.UI.Views
 
                     _said.Children.Add(Ui.Done("Added " + Ui.Count(made.Count, "layer") + "."));
                 });
+            }
+
+
+            /// <summary>
+            /// Making a layer by hand: what it is called, what it does, and what it covers.
+            ///
+            /// What it covers is chosen by which button is pressed rather than by a mode set
+            /// first, so the act and the target are one press. The sets are the host's own, listed
+            /// with their folder and whether each re-runs, and more than one can be picked: the
+            /// target is then the union of them, which is Or over InSet. An And of them would be
+            /// the intersection, which is almost never what picking several sets means.
+            /// </summary>
+            private UIElement Adding(Session session)
+            {
+                var name = Ui.Text(string.Empty, "Ducts amber", null, 180);
+                var group = Ui.Text(string.Empty, "none", null, 130);
+                var colour = Ui.Text(string.Empty, "#f59e0b", null, 100);
+                var clear = Ui.Text(string.Empty, "0", null, 70);
+                var seen = Ui.Choice(new[] { "Leave it", "Hide it", "Show it" }, "Leave it", null, 110);
+
+                var find = Ui.Text(string.Empty, "Find a set", null, 180);
+                var sets = Ui.Stack();
+
+                void Fill()
+                {
+                    sets.Children.Clear();
+
+                    var needle = (find.Text ?? string.Empty).Trim();
+
+                    var rows = session.Model.SetsInFolders()
+                        .Where(s => needle.Length == 0
+                                    || s.Set.DisplayName.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0
+                                    || s.Folder.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0)
+                        .Select(s => new TableRow(s, s.Set.DisplayName,
+                                                  s.Set.Search != null ? "Search" : "Selection",
+                                                  s.Folder.Length == 0 ? "-" : s.Folder))
+                        .ToList();
+
+                    if (rows.Count == 0)
+                    {
+                        sets.Children.Add(Ui.Empty("No set matches that.",
+                            "Selection and search sets come from the host's own Sets window."));
+                        return;
+                    }
+
+                    var table = Ui.Table(rows, ("Set", 0), ("Kind", 80), ("Folder", 110));
+
+                    sets.Children.Add(Ui.Picking(table,
+                        new Ui.OnPicked("Add a layer covering {n}",
+                                        (picked, say) => AddFromSets(session, picked, name, group,
+                                                                     colour, clear, seen, say))));
+                }
+
+                find.TextChanged += (_, __) => Fill();
+                Fill();
+
+                // Not a fold. One fold per surface is the law here and the layer list is the
+                // surface's own, so the form that makes a layer stays open beside it.
+                return Bench.Group("Add a layer",
+                    Ui.Field("Name", name),
+                    Ui.Field("Group", group, "Layers sharing a name sit under one heading."),
+                    Ui.Field("Colour", colour, "#rrggbb, or empty to leave the colour alone."),
+                    Ui.Field("Transparency", clear, "0 to 1, where 1 is invisible."),
+                    Ui.Field("Visibility", seen),
+                    Ui.Across(Ui.Button("Add a layer covering the selection",
+                                        () => AddFromSelection(session, name, group, colour, clear, seen))),
+                    Ui.Rule(),
+                    Ui.Eyebrow("Or pick the sets it covers"),
+                    Ui.Across(find),
+                    sets);
+            }
+
+            /// <summary>
+            /// The rule the form describes, or a reason it cannot be read.
+            ///
+            /// A layer that decides nothing is refused rather than added: it would sit in the list
+            /// looking like it does something and change nothing when applied.
+            /// </summary>
+            private static string? Rule(TextBox colour, TextBox clear, ComboBox seen,
+                                        AppearanceLayer onto)
+            {
+                var ink = (colour.Text ?? string.Empty).Trim();
+
+                if (ink.Length > 0)
+                {
+                    if (!Colour.TryParse(ink, out var parsed)) return "That is not a colour: " + ink;
+                    onto.Colour = parsed;
+                }
+
+                var thin = (clear.Text ?? string.Empty).Trim();
+
+                if (thin.Length > 0)
+                {
+                    if (!double.TryParse(thin, System.Globalization.NumberStyles.Float,
+                                         CultureInfo.InvariantCulture, out var value)
+                        || value < 0 || value > 1)
+                        return "Transparency is a number from 0 to 1, not: " + thin;
+
+                    if (value > 0) onto.Transparency = value;
+                }
+
+                var how = seen.SelectedItem as string;
+
+                if (how == "Hide it") onto.Visible = false;
+                else if (how == "Show it") onto.Visible = true;
+
+                if (onto.IsEmpty)
+                    return "That layer would decide nothing. Give it a colour, a transparency, or "
+                           + "hide what it covers.";
+
+                return null;
+            }
+
+            private AppearanceLayer? Made(Session session, TextBox name, TextBox group,
+                                          LayerTarget target, Panel say)
+            {
+                var called = (name.Text ?? string.Empty).Trim();
+
+                if (called.Length == 0)
+                {
+                    say.Children.Add(Ui.Problem("Give the layer a name."));
+                    return null;
+                }
+
+                var layer = new AppearanceLayer(
+                    "layer-" + session.NowTicks.ToString(CultureInfo.InvariantCulture)
+                    + "-" + _layers.Count.ToString(CultureInfo.InvariantCulture),
+                    called, target);
+
+                var folder = (group.Text ?? string.Empty).Trim();
+                if (folder.Length > 0) layer.Group = folder;
+
+                return layer;
+            }
+
+            private void Keep(Session session, AppearanceLayer layer, Panel say)
+            {
+                _layers.Add(layer);
+
+                Save(session);
+                RedrawDetail(session);
+                RedrawFoot(session);
+
+                say.Children.Add(Ui.Done("Added " + layer.Name + ", covering "
+                                         + layer.Target.Description + "."));
+            }
+
+            private void AddFromSelection(Session session, TextBox name, TextBox group,
+                                          TextBox colour, TextBox clear, ComboBox seen)
+            {
+                _said.Children.Clear();
+
+                var keys = session.Model.SelectedKeys();
+
+                if (keys.Count == 0)
+                {
+                    _said.Children.Add(Ui.Problem("Select something in the model first."));
+                    return;
+                }
+
+                var layer = Made(session, name, group,
+                                 LayerTarget.Elements(keys, Ui.Count(keys.Count, "element")),
+                                 _said);
+
+                if (layer == null) return;
+
+                var refusal = Rule(colour, clear, seen, layer);
+
+                if (refusal != null) { _said.Children.Add(Ui.Problem(refusal)); return; }
+
+                Keep(session, layer, _said);
+            }
+
+            private void AddFromSets(Session session, IReadOnlyList<object> picked, TextBox name,
+                                     TextBox group, TextBox colour, TextBox clear, ComboBox seen,
+                                     Panel say)
+            {
+                var chosen = picked.OfType<SetInFolder>().ToList();
+
+                if (chosen.Count == 0) return;
+
+                // Or, not And: picking two sets means everything in either, and IncludeSets are
+                // intersected within one clause.
+                var parts = chosen
+                    .Select(s => SetExpression.InSet(s.Set.DisplayName, s.Set.DisplayName))
+                    .ToArray();
+
+                var target = LayerTarget.Set(
+                    parts.Length == 1 ? parts[0] : SetExpression.Or(parts),
+                    chosen.Count == 1
+                        ? chosen[0].Set.DisplayName
+                        : Ui.Count(chosen.Count, "set"));
+
+                var layer = Made(session, name, group, target, say);
+
+                if (layer == null) return;
+
+                var refusal = Rule(colour, clear, seen, layer);
+
+                if (refusal != null) { say.Children.Add(Ui.Problem(refusal)); return; }
+
+                Keep(session, layer, say);
             }
 
             private void ScanView(Session session)
