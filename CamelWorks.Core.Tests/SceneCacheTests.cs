@@ -60,8 +60,8 @@ namespace CamelWorks.Core.Tests
 
             var cache = new SceneCache();
 
-            var first = cache.Read(view, SceneCache.LiveScene, doc.Generation, Minute, false, null);
-            var second = cache.Read(view, SceneCache.LiveScene, doc.Generation, 2 * Minute, false, null);
+            var first = cache.Read(view, TraversalScope.WholeDocument, SceneCache.LiveScene, doc.Generation, Minute, false, null);
+            var second = cache.Read(view, TraversalScope.WholeDocument, SceneCache.LiveScene, doc.Generation, 2 * Minute, false, null);
 
             Assert.NotNull(first);
             Assert.NotNull(second);
@@ -80,12 +80,12 @@ namespace CamelWorks.Core.Tests
             view.SeedForeignColour(items[0].Key, Red);
 
             var cache = new SceneCache();
-            var first = cache.Read(view, SceneCache.LiveScene, doc.Generation, Minute, false, null);
+            var first = cache.Read(view, TraversalScope.WholeDocument, SceneCache.LiveScene, doc.Generation, Minute, false, null);
 
             // Somebody else coloured something; the user presses it again.
             view.SeedForeignColour(items[1].Key, Blue);
 
-            var second = cache.Read(view, SceneCache.LiveScene, doc.Generation, 2 * Minute, true, null);
+            var second = cache.Read(view, TraversalScope.WholeDocument, SceneCache.LiveScene, doc.Generation, 2 * Minute, true, null);
 
             Assert.NotSame(first, second);
             Assert.Equal(2 * Minute, second!.WhenTicks);
@@ -126,7 +126,7 @@ namespace CamelWorks.Core.Tests
 
             var cache = new SceneCache();
 
-            var stopped = cache.Read(view, SceneCache.LiveScene, doc.Generation, Minute,
+            var stopped = cache.Read(view, TraversalScope.WholeDocument, SceneCache.LiveScene, doc.Generation, Minute,
                                      false, seen => seen < 5);
 
             // A stopped scan describes the part of a model somebody lost patience with. Handing
@@ -144,7 +144,7 @@ namespace CamelWorks.Core.Tests
             view.SeedForeignColour(items[0].Key, Red);
 
             var cache = new SceneCache();
-            cache.Read(view, SceneCache.LiveScene, doc.Generation, Minute, false, null);
+            cache.Read(view, TraversalScope.WholeDocument, SceneCache.LiveScene, doc.Generation, Minute, false, null);
 
             Assert.NotNull(cache.Get(SceneCache.LiveScene, doc.Generation));
 
@@ -185,7 +185,7 @@ namespace CamelWorks.Core.Tests
 
             var cache = new SceneCache();
 
-            cache.Read(view, SceneCache.LiveScene, doc.Generation, Minute, false, null);
+            cache.Read(view, TraversalScope.WholeDocument, SceneCache.LiveScene, doc.Generation, Minute, false, null);
             Assert.NotNull(cache.Get(SceneCache.LiveScene, doc.Generation));
 
             cache.Put("Looking north", views.ReadOrigins("Looking north")!, doc.Generation, Minute);
@@ -247,7 +247,7 @@ namespace CamelWorks.Core.Tests
             view.SeedForeignColour(items[0].Key, Red);
 
             var cache = new SceneCache();
-            var reading = cache.Read(view, SceneCache.LiveScene, doc.Generation, Minute, false, null)!;
+            var reading = cache.Read(view, TraversalScope.WholeDocument, SceneCache.LiveScene, doc.Generation, Minute, false, null)!;
 
             Assert.Equal(TimeSpan.Zero, reading.Age(Minute));
             Assert.Contains("a moment ago", reading.Describe(Minute + 10 * 10_000_000L));
@@ -443,7 +443,7 @@ namespace CamelWorks.Core.Tests
 
             var cache = new SceneCache();
 
-            var live = cache.Read(view, SceneCache.LiveScene, doc.Generation, Minute, false, null)!;
+            var live = cache.Read(view, TraversalScope.WholeDocument, SceneCache.LiveScene, doc.Generation, Minute, false, null)!;
 
             Assert.True(live.IsLiveScene);
 
@@ -453,6 +453,52 @@ namespace CamelWorks.Core.Tests
 
             Assert.False(kept.IsLiveScene);
             Assert.Equal("Looking north", kept.Key);
+        }
+
+        [Fact]
+        public void A_scan_walks_only_the_scope_it_was_given()
+        {
+            var (doc, view, _, items) = Model(40);
+
+            view.SeedForeignColour(items[0].Key, Red);
+
+            var cache = new SceneCache();
+
+            doc.ClearLog();
+
+            cache.Read(view, TraversalScope.FromKeys(new[] { items[0].Key }), SceneCache.LiveScene,
+                       doc.Generation, Minute, false, null);
+
+            // The scope reaches the host. Read hard-coded the whole document, so reading any scene
+            // walked the entire federation - one host call per node for its children - and there
+            // was no way for a caller to ask for less.
+            Assert.Contains("view.origins keys:1", doc.Log);
+            Assert.DoesNotContain("view.origins WholeDocument", doc.Log);
+        }
+
+        [Fact]
+        public void A_narrower_scan_is_not_kept_as_the_scenes_reading()
+        {
+            var (doc, view, _, items) = Model(40);
+
+            view.SeedForeignColour(items[0].Key, Red);
+
+            var cache = new SceneCache();
+
+            cache.Read(view, TraversalScope.FromKeys(new[] { items[0].Key }), SceneCache.LiveScene,
+                       doc.Generation, Minute, false, null);
+
+            Assert.Equal(0, cache.Count);
+
+            doc.ClearLog();
+
+            cache.Read(view, TraversalScope.WholeDocument, SceneCache.LiveScene,
+                       doc.Generation, 2 * Minute, false, null);
+
+            // So the whole-document read scans rather than being handed the partial one as though
+            // it answered for the scene.
+            Assert.Contains("view.origins WholeDocument", doc.Log);
+            Assert.Equal(1, cache.Count);
         }
     }
 }

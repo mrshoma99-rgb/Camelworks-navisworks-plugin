@@ -471,6 +471,7 @@ namespace CamelWorks.Core.Testing
             var scan = new OriginScan();
             var nodes = new List<IModelItem>();
             var walked = 0;
+            var seen = 0;
             var stopped = false;
 
             foreach (var step in _document.WalkTree(leaves))
@@ -479,12 +480,14 @@ namespace CamelWorks.Core.Testing
 
                 var item = step.Item!;
 
-                if (step.HasGeometry)
-                {
-                    walked++;
+                // Every node, as the real session does: the callback is where the host's caller
+                // repaints and reads Stop, and reporting only on geometry left a federation's
+                // interior nodes passing with no call at all.
+                seen++;
 
-                    if (onProgress != null && !onProgress(walked)) { stopped = true; break; }
-                }
+                if (onProgress != null && !onProgress(seen)) { stopped = true; break; }
+
+                if (step.HasGeometry) walked++;
 
                 var colour = step.HasGeometry && _colour.TryGetValue(item.Key, out var c)
                     ? (Colour?)c : null;

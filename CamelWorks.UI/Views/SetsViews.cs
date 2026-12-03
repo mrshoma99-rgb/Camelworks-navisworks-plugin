@@ -1495,9 +1495,10 @@ namespace CamelWorks.UI.Views
 
                 if (viewpoint == null)
                 {
-                    reading = _cache.Read(session.View, SceneCache.LiveScene,
+                    reading = _cache.Read(session.View, TraversalScope.WholeDocument,
+                                          SceneCache.LiveScene,
                                           session.Model.Generation, session.NowTicks, again,
-                                          seen => job.Step(seen, "elements looked at"));
+                                          seen => job.Step(seen, "nodes looked at"));
                 }
                 else
                 {
