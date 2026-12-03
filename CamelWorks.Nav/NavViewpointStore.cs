@@ -264,6 +264,61 @@ namespace CamelWorks.Nav
                 return null;
             }
 
+            return Read(found, "\"" + viewId + "\"", step);
+        }
+
+        /// <inheritdoc />
+        public OriginReport? ReadOnScreen(Func<int, bool>? step = null)
+        {
+            SavedViewpoint? captured;
+            var before = Count();
+
+            try
+            {
+                // The host records what is hidden and overridden right now into a viewpoint
+                // object, whatever its "Save Hide/Required Attributes" and "Override Material"
+                // options say. That is the state on screen without walking the tree.
+                captured = Host.SavedViewpoints.CaptureRuntimeOverrides() as SavedViewpoint;
+            }
+            catch (Exception)
+            {
+                captured = null;
+            }
+
+            if (captured == null)
+            {
+                _problem = "Navisworks would not report what is hidden and overridden on screen.";
+                return null;
+            }
+
+            try
+            {
+                return Read(captured, "the current view", step);
+            }
+            finally
+            {
+                // Should the capture have been added to the saved viewpoints, it is taken out
+                // again: reading the screen must not leave a viewpoint behind.
+                if (Count() > before)
+                {
+                    try { Host.SavedViewpoints.Remove(captured); }
+                    catch (Exception) { }
+                }
+            }
+        }
+
+        private int Count()
+        {
+            var count = 0;
+
+            try { Walk(Host.SavedViewpoints.ToSavedItemCollection(), null, (_, __) => count++); }
+            catch (Exception) { }
+
+            return count;
+        }
+
+        private OriginReport? Read(SavedViewpoint found, string what, Func<int, bool>? step)
+        {
             var origins = new List<ScannedOrigin>();
             var node = 0;
             var lost = 0;
@@ -300,8 +355,7 @@ namespace CamelWorks.Nav
                 // The host would not report the viewpoint's own records. Said rather than quietly
                 // falling back to applying it and scanning, which would move the view and replace
                 // what is currently coloured - a destructive answer to a read.
-                _problem = "Navisworks would not report what \"" + viewId + "\" records. "
-                         + "Go to the viewpoint yourself and press \"Scan the model\" instead.";
+                _problem = "Navisworks would not report what " + what + " records.";
 
                 return null;
             }
@@ -328,6 +382,11 @@ namespace CamelWorks.Nav
                          bool hidden, Colour? colour, double? transparency)
         {
             if (!(_document.Wrap(item) is IModelItem ours)) return false;
+
+            // Remembered, so a layer made from this record finds its items again without an
+            // index of the federation. Turning such a layer off re-applies the stack, and that
+            // resolves every key the layer names.
+            _document.Remember(ours.Key, item);
 
             // One per record, not a count of the elements under it. Counting meant walking the
             // subtree of every record, and a viewpoint that hides four thousand items one by one

@@ -941,7 +941,18 @@ namespace CamelWorks.Nav
             }
         }
 
-        private NavModelSource? ModelFor(ModelItem item)
+        /// <summary>
+        /// Hold on to the item a key names, so resolving that key later costs nothing.
+        ///
+        /// For keys handed out from somewhere other than a walk of the tree, such as a saved
+        /// viewpoint's records, which are otherwise resolved by indexing the whole federation.
+        /// </summary>
+        internal void Remember(ElementKey key, ModelItem item)
+        {
+            if (!key.IsEmpty) _found[key.ToString()] = item;
+        }
+
+                private NavModelSource? ModelFor(ModelItem item)
         {
             var found = Match(item);
             if (found != null) return found;

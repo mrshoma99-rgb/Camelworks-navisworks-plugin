@@ -164,6 +164,15 @@ namespace CamelWorks.Core.Testing
         }
 
         /// <inheritdoc />
+        /// <remarks>
+        /// The fake's screen is the last viewpoint applied, or nothing when none has been.
+        /// </remarks>
+        public OriginReport? ReadOnScreen(Func<int, bool>? step = null) =>
+            LastApplied != null
+                ? ReadOrigins(LastApplied, step)
+                : new OriginReport(Array.Empty<ScannedOrigin>(), 0, 0, false);
+
+        /// <inheritdoc />
         public OriginReport? ReadOrigins(string viewId, Func<int, bool>? step = null)
         {
             var found = FindView(viewId);

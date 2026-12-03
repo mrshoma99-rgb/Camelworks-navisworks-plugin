@@ -57,6 +57,17 @@ namespace CamelWorks.Core.Abstractions
         /// </returns>
         OriginReport? ReadOrigins(string viewId, Func<int, bool>? step = null);
 
+        /// <summary>
+        /// What is hidden and overridden on screen now, read without walking the tree.
+        ///
+        /// For the viewpoint open in Navisworks and for the default 3D view, which keeps no record
+        /// of its own. Colours applied after a viewpoint was saved are on screen but not in its
+        /// record, so this is the read that finds them.
+        /// </summary>
+        /// <param name="step">Called with the records read so far; false stops the read.</param>
+        /// <returns>What is on screen, or null when the host would not report it.</returns>
+        OriginReport? ReadOnScreen(Func<int, bool>? step = null);
+
         /// <summary>Rename a saved viewpoint.</summary>
         bool Rename(string viewId, string newName);
 

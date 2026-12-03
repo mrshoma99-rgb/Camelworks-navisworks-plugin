@@ -2092,48 +2092,17 @@ namespace CamelWorks.UI.Views
 
             private UIElement ScanPage(Session session)
             {
-                var saved = _at != null;
+                // One read, no choice to make. The viewpoint open in Navisworks, and the default
+                // 3D view, are read from the screen: that includes colours added after the
+                // viewpoint was saved. Any other viewpoint is read from what it saved. Neither
+                // walks the tree.
+                var onScreen = _at == null || _at == session.Viewpoints.OnViewpoint;
 
-                // ---- source ---------------------------------------------------------------
-
-                var record = new RadioButton
-                {
-                    GroupName = "kit-source",
-                    Content = "The viewpoint's own record",
-                    IsEnabled = saved,
-                    IsChecked = saved,
-                };
-
-                var live = new RadioButton
-                {
-                    GroupName = "kit-source",
-                    Content = "The model as it stands now",
-                    IsChecked = !saved,
-                };
-
-                var recordHelp = KitLook.Hint(saved
-                    ? "A viewpoint stores the items it hides and the materials it overrides, so this "
-                      + "reads only those items and never walks the tree."
-                    : "The default 3D view keeps no record of its own, so it has to be walked.");
-                recordHelp.Margin = new Thickness(24, 2, 0, 0);
-
-                var selectedCount = session.Model.SelectedKeys().Count;
-                var scope = Ui.Choice(new[]
-                {
-                    "What is selected now (" + selectedCount.ToString("N0", CultureInfo.InvariantCulture) + ")",
-                    "The whole model",
-                }, null, null, 260);
-                // Nothing selected means a scan of the selection finds nothing, so start on the
-                // whole model and let the cost be stated by the help line under it.
-                scope.SelectedIndex = selectedCount == 0 ? 1 : 0;
-                scope.SelectionChanged += (_, __) => live.IsChecked = true;
-                scope.Margin = new Thickness(24, 6, 0, 0);
-                scope.HorizontalAlignment = HorizontalAlignment.Left;
-
-                var liveHelp = KitLook.Hint("Not recorded by the host, so it needs a tree walk. Cost scales "
-                                            + "with the scope. To scan one branch, select it in the "
-                                            + "selection tree first.");
-                liveHelp.Margin = new Thickness(24, 4, 0, 0);
+                var how = KitLook.Hint(onScreen
+                    ? "Reads what is hidden, coloured and transparent on screen now."
+                    : "Reads what this viewpoint saved: the items it hides and the colours and "
+                      + "transparency it overrides. Colours applied since it was saved are only on "
+                      + "screen. To include them, open the viewpoint in Navisworks and scan again.");
 
                 var progress = new StackPanel();
                 var found = new StackPanel();
@@ -2168,15 +2137,14 @@ namespace CamelWorks.UI.Views
                         // empty record is the usual answer, not a failure, so say what to do next.
                         var why = fromRecord && unmatched != null
                             ? KitLook.Hint(unmatched + " None of them could be turned into a layer. Scan "
-                                           + "\"The model as it stands now\" instead, and report this.")
+                                           + "again with the viewpoint open in Navisworks, and report this.")
                             : fromRecord
-                            ? KitLook.Hint("The record of " + SceneName() + " lists no hidden items and no colour or "
-                                           + "transparency overrides. Navisworks only records them when \"Save "
-                                           + "Hide/Required Attributes\" and \"Override Material\" were on when the "
-                                           + "viewpoint was saved (Options, Interface, Viewpoint Defaults). To read "
-                                           + "what is on screen now, choose \"The model as it stands now\" and scan.")
-                            : KitLook.Hint("Nothing in that scope carries a hidden state, a colour or a "
-                                           + "transparency override.");
+                            ? KitLook.Hint(SceneName() + " saved no hidden items and no colour or transparency "
+                                           + "overrides. Navisworks only saves them in a viewpoint when "
+                                           + "\"Save Hide/Required Attributes\" and \"Override Material\" "
+                                           + "are on (Options, Interface, Viewpoint Defaults). To read what "
+                                           + "is on screen, open the viewpoint in Navisworks and scan again.")
+                            : KitLook.Hint("Nothing on screen is hidden, coloured or transparent.");
 
                         found.Children.Add(KitLook.Box(KitLook.Caps("Found"), why));
                         foot.Children.Add(cancel);
@@ -2304,16 +2272,17 @@ namespace CamelWorks.UI.Views
                     report = null;
                     groups = null;
                     readAt = null;
-                    fromRecord = record.IsChecked == true && _at != null;
+                    fromRecord = !onScreen;
                     unmatched = null;
                     ticked.Clear();
                     DrawFound();
 
-                    if (record.IsChecked == true && _at != null)
                     {
-                        job.Say("Reading the viewpoint's record...");
+                        job.Say(onScreen ? "Reading what is on screen..." : "Reading what the viewpoint saved...");
 
-                        var read = session.Viewpoints.ReadOrigins(_at, seen => job.Step(seen, "records read"));
+                        var read = onScreen
+                            ? session.Viewpoints.ReadOnScreen(seen => job.Step(seen, "records read"))
+                            : session.Viewpoints.ReadOrigins(_at!, seen => job.Step(seen, "records read"));
 
                         if (read == null)
                         {
@@ -2332,26 +2301,6 @@ namespace CamelWorks.UI.Views
 
                         unmatched = session.Viewpoints.LastProblem;
                     }
-                    else
-                    {
-                        job.Say("Walking the model...");
-
-                        var reading = _cache.Read(session.View,
-                                                  scope.SelectedIndex == 1 ? TraversalScope.WholeDocument
-                                                                           : TraversalScope.CurrentSelection,
-                                                  SceneCache.LiveScene, session.Model.Generation, session.NowTicks,
-                                                  false, seen => job.Step(seen, "nodes looked at"));
-
-                        if (reading == null)
-                        {
-                            progress.Children.Add(Ui.Note("Stopped. Nothing was kept."));
-                            return;
-                        }
-
-                        report = reading.Report;
-                        readAt = reading.Describe(session.NowTicks);
-                    }
-
                     // Ticks are per row, and a row is a group of records with the same override.
                     // Grouped once here rather than on every redraw of the list.
                     groups = Grouped(report.Origins);
@@ -2361,11 +2310,7 @@ namespace CamelWorks.UI.Views
 
                 DrawFound();
 
-                var source = KitLook.Box(
-                    KitLook.Caps("Source"),
-                    Ui.Stack(record, recordHelp),
-                    Ui.Stack(live, scope, liveHelp),
-                    run);
+                var source = KitLook.Box(how, run);
 
                 var title = KitLook.Title("Scan a viewpoint");
                 var where = KitLook.Mono(SceneName());
