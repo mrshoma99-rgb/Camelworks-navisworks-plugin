@@ -87,7 +87,7 @@ namespace CamelWorks.UI.Views
         }
 
         /// <summary>The pieces the boards are drawn from, in the skin's own tokens.</summary>
-        private static class KitLook
+        internal static class KitLook
         {
             internal static TextBlock Caps(string text) => new TextBlock { Text = text }.Wearing("Caps");
 

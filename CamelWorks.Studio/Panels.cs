@@ -1766,28 +1766,35 @@ namespace CamelWorks.Studio
 
         private static UIElement Scenes()
         {
-            var setup = Ui.Stack(
-                Bench.Group("Rename",
-                    Ui.Field("Pattern", Ui.Text("{folder} {n:00} {name}", null, 180)),
-                    Ui.Field("Start numbering at", Ui.Text("1", null, 60)),
-                    Ui.Runner("Rename them", Ui.Stack(), _ => { }, primary: false)),
-                Bench.Group("Render to images",
-                    Ui.PathField("Into folder", Ui.Text(string.Empty, null, 180), PathKind.Folder),
-                    Ui.Runner("Render them", Ui.Stack(), _ => { }, primary: false)));
+            // To the approved board: viewpoints under their folders with a tick each, what can be
+            // done to the ticked ones or made new, and the bar that says what the run acts on.
+            var views = Ui.Stack(
+                Ui.Across(Ui.Eyebrow("Viewpoints"), Ui.Pill("3 of 6 ticked")),
+                Ui.Eyebrow("Design Switch"),
+                Ui.Check("Main Overview", true, null),
+                Ui.Check("Main Overview E3D", true, null),
+                Ui.Check("Civil Design CD", false, null),
+                Ui.Eyebrow("GA - Plan Views"),
+                Ui.Check("Plan View +00.00m", true, null),
+                Ui.Check("Plan View +06.40m", false, null),
+                Ui.Small("Selecting one viewpoint applies it. Ticking several does not move the camera."));
 
-            var stage = Ui.Stack(
-                Ui.Across(Ui.Pill("218 viewpoints"), Ui.Pill("6 folders")),
-                Ui.Table(ViewRows(), ("Viewpoint", 240), ("Folder", 140), ("Camera", 0)));
+            var actions = Ui.Stack(
+                Ui.Eyebrow("Change ticked viewpoints"),
+                Ui.Line("Rename", 1, true),
+                Ui.Field("Name them", Ui.Text("{n} {name}", null, 200),
+                         "{n} is the number; {name} is the existing name."),
+                Ui.Line("Move to folder"),
+                Ui.Line("Render to images"),
+                Ui.Line("Copy appearance"),
+                Ui.Line("Delete"),
+                Ui.Eyebrow("Create viewpoints"),
+                Ui.Line("Save current view"),
+                Ui.Line("One per element"),
+                Ui.Line("One per clash issue"));
 
             return Deck("scenes", "viewpoints",
-                Bench.Surface(setup, Ui.Runner("Save this view", Ui.Stack(), _ => { }), stage));
-        }
-
-        private static IEnumerable<TableRow> ViewRows()
-        {
-            yield return new TableRow(null, "Viewpoint", "Clash review", "12.4, 8.1, 15.7");
-            yield return new TableRow(null, "Viewpoint (2)", "Clash review", "10.0, 3.5, 15.7");
-            yield return new TableRow(null, "L04 riser", "Week 32", "9.2, 4.4, 16.0");
+                Bench.Surface(views, Ui.Across(Ui.Pill("Acts on 3 of 6")), actions));
         }
 
         // -----------------------------------------------------------------------------------
@@ -1807,7 +1814,6 @@ namespace CamelWorks.Studio
 
             var stage = Ui.Stack(
                 Ui.Table(JobRows(), ("Job", 170), ("Size", 90), ("What it does", 0)),
-                Ui.Danger("Delete", () => { }),
                 Ui.Small("A job runs on the model that is open now, using whatever is selected now."),
                 Ui.Rule(),
                 Ui.Eyebrow("What has run"),
