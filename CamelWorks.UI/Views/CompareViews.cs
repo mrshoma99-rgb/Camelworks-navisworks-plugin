@@ -673,7 +673,7 @@ namespace CamelWorks.UI.Views
             {
                 job.Say("Resolving...");
 
-                var resolver = new SceneViews.HostResolver(_session);
+                var resolver = new SceneKit.HostResolver(_session);
                 var fold = AppearanceStack.Fold(view.Layers, resolver);
                 var keys = fold.Elements.Select(e => e.Key).ToList();
 

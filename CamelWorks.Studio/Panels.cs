@@ -1871,34 +1871,35 @@ namespace CamelWorks.Studio
 
         private static UIElement Appearance()
         {
-            // Master and detail: the viewpoints, then the layers of the one selected.
+            // To the approved board: viewpoints in their folders, then the layers of the one
+            // selected, the ways in above the list and the bar that applies them.
             var views = Ui.Stack(
                 Ui.Line("Default 3D view", 1, true),
-                Ui.Small("2 layers"),
+                Ui.Small("default view  -  2 layers"),
+                Ui.Eyebrow("Coordination"),
                 Ui.Line("L3 - coordination"),
-                Ui.Small("3 layers  -  carries overrides of its own"),
+                Ui.Small("open in Navisworks  -  3 layers"),
                 Ui.Line("Clash review, 28 Nov"),
-                Ui.Small("2 layers"));
+                Ui.Small("saved viewpoint  -  2 layers"));
 
             var layers = Ui.Stack(
-                Ui.Eyebrow("L3 - coordination"),
-                Ui.Across(Ui.Button("Scan this viewpoint", () => { }),
-                          Ui.Small("Reads what the viewpoint records. No walk of the model.")),
-                Ui.Across(Ui.Quiet("Import layers", () => { }),
-                          Ui.Quiet("Export layers", () => { }),
-                          Ui.Quiet("Bring in another model's overrides", () => { })),
+                Ui.Eyebrow("Layers in L3 - coordination"),
+                Ui.Across(Ui.Primary("Add layer", () => { }),
+                          Ui.Button("Scan this viewpoint", () => { }),
+                          Ui.Button("Copy from another viewpoint", () => { }),
+                          Ui.Button("Import", () => { })),
                 Ui.Rule(),
-                Layer("Clashing elements", "Red, opaque", Color.FromRgb(0xC8, 0x10, 0x2E)),
-                Layer("Level 04 only", "85% clear", Color.FromRgb(0x9A, 0xA3, 0xAD)),
+                Layer("Clashing elements", "#C8102E, 40% transparent", Color.FromRgb(0xC8, 0x10, 0x2E)),
+                Layer("Level 04 only", "85% transparent", Color.FromRgb(0x9A, 0xA3, 0xAD)),
                 Layer("Temporary works", "Hidden", Color.FromRgb(0xB4, 0xBC, 0xC5)),
-                Ui.Small("Later layers take precedence, so the one at the bottom is what you see."));
+                Ui.Small("Later layers take precedence. Groups do not affect order."));
 
             return Deck("scenes", "appearance",
                 Bench.Split(null,
                     Bench.Pane("Viewpoints", null, views, null),
                     Bench.Pane("Layers", null, layers, null),
                     Ui.Foot(Ui.Primary("Apply to the model", () => { }),
-                            Ui.Quiet("Explain", () => { })),
+                            Ui.Button("Explain result", () => { })),
                     320));
         }
 

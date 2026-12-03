@@ -7,8 +7,3 @@ CamelWorks.UI/Views/ClashExchangeViews.cs 1
 # state uses, so the two are read the same way. It is a picture of behaviour nobody owns yet:
 # there are no rows to pick and nothing to act on them with.
 CamelWorks.UI/Views/CoordinateViews.cs 1
-
-# The viewpoint pane is the master list of a master-and-detail screen: picking a row is what
-# chooses whose layers the right pane shows, so the row's own act is the selection. The verbs
-# belong to the layers it reveals, and those are on a picking bar of their own.
-CamelWorks.UI/Views/SceneViews.cs 1
