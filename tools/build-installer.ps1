@@ -3,9 +3,9 @@
     Build CamelWorksSetup.exe on this PC, without GitHub Actions.
 
 .DESCRIPTION
-    The same steps as .github/workflows/release.yml, minus publishing: build CamelWorks for
-    Navisworks 2024 to 2027, stage the bundle, fold in the latest Dyncamelo and BIMCamel IFC
-    exporter releases, and build the graphical installer. Nothing is uploaded anywhere.
+    The steps of .github/workflows/release.yml, minus publishing: build CamelWorks, stage the
+    bundle and build the graphical installer, then install it. Nothing is uploaded anywhere.
+    Dyncamelo and the IFC exporter are left out unless -Companions is given.
 
     Needs Windows, the .NET 8 SDK (https://dotnet.microsoft.com/download/dotnet/8.0) and Git.
     Navisworks does not have to be installed: the API comes from NuGet.
@@ -18,8 +18,10 @@
     Which Navisworks versions to build for. Defaults to 2024 only, which is quicker; pass
     -Years 2024,2025,2026,2027 for the full set the release carries.
 
-.PARAMETER NoCompanions
-    Skip downloading Dyncamelo and the IFC exporter. The installer then carries CamelWorks only.
+.PARAMETER Companions
+    Also download the latest Dyncamelo and BIMCamel IFC exporter releases and fold them into the
+    installer, as a release does. Off by default: a local build carries CamelWorks only, and an
+    install from it leaves any Dyncamelo or IFC exporter already on the PC as it is.
 
 .PARAMETER NoInstall
     Build without installing. By default the build is installed on this PC for the current user,
@@ -35,7 +37,7 @@
 param(
     [string]$Version = ("0.0.0-local" + (Get-Date -Format "yyyyMMddHHmm")),
     [string[]]$Years = @('2024'),
-    [switch]$NoCompanions,
+    [switch]$Companions,
     [switch]$NoInstall,
     [string]$Out
 )
@@ -224,7 +226,7 @@ Copy-Item "NOTICE"         -Destination $staging
 
 # ---- Dyncamelo and the IFC exporter -------------------------------------------------------------
 
-if (-not $NoCompanions) {
+if ($Companions) {
     $companions = @(
         @{ Name = 'Dyncamelo'; Repo = 'mrshoma99-rgb/dyncamelo'; Asset = 'Dyncamelo-navisworks.zip'; Bundle = 'Dyncamelo.bundle' },
         @{ Name = 'BIMCamel IFC exporter'; Repo = 'mrshoma99-rgb/bimcamel-ifc-exporter'; Asset = 'BIMCamel-ifc-exporter-navisworks.zip'; Bundle = 'BIMCamel.bundle' }
