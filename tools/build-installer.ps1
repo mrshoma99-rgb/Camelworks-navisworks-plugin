@@ -21,6 +21,10 @@
 .PARAMETER NoCompanions
     Skip downloading Dyncamelo and the IFC exporter. The installer then carries CamelWorks only.
 
+.PARAMETER NoInstall
+    Build without installing. By default the build is installed on this PC for the current user,
+    through the installer's own silent mode, and Navisworks Manage loads it on its next start.
+
 .PARAMETER Out
     Where CamelWorksSetup.exe and the zip are written. Defaults to .\out in the repository.
 
@@ -32,6 +36,7 @@ param(
     [string]$Version = ("0.0.0-local" + (Get-Date -Format "yyyyMMddHHmm")),
     [string[]]$Years = @('2024'),
     [switch]$NoCompanions,
+    [switch]$NoInstall,
     [string]$Out
 )
 
@@ -144,6 +149,18 @@ foreach ($year in $years) {
 # Stamped through the XML DOM: a hand-edited manifest that Navisworks dislikes is ignored silently.
 [xml]$doc = Get-Content "dist/CamelWorks.bundle/PackageContents.xml" -Raw
 $doc.ApplicationPackage.Version = "$numeric.0"
+
+# A local build is for Navisworks Manage, and only for the years it built: every other entry is
+# taken out of the manifest, so Simulate and the years with no DLL in the bundle do not load it.
+foreach ($component in @($doc.ApplicationPackage.Components)) {
+    $platform = $component.RuntimeRequirements.Platform
+    $module   = $component.ComponentEntry.ModuleName
+    $built    = $years | Where-Object { $module -like ".\$_\*" }
+
+    if ($platform -ne 'NAVMAN' -or -not $built) {
+        [void]$doc.ApplicationPackage.RemoveChild($component)
+    }
+}
 $doc.Save((Join-Path $staging "CamelWorks.bundle/PackageContents.xml"))
 
 Copy-Item "dist/README.md" -Destination $staging
@@ -215,8 +232,49 @@ if (Test-Path $zipOut) { Remove-Item $zipOut -Force }
 Compress-Archive -Path (Join-Path $staging "*") -DestinationPath $zipOut
 
 Write-Host ""
-Write-Host "Done. Installer: $(Join-Path $Out 'CamelWorksSetup.exe')" -ForegroundColor Green
+Write-Host "Built. Installer: $(Join-Path $Out 'CamelWorksSetup.exe')" -ForegroundColor Green
 Write-Host "      Bundle zip: $zipOut"
+
+# ---- Install on this PC -------------------------------------------------------------------------
+
+if (-not $NoInstall) {
+    Write-Host ""
+    Write-Host "=== Installing for Navisworks Manage ===" -ForegroundColor Cyan
+
+    # Navisworks keeps the plug-in's files open while it runs, so the old version cannot be
+    # replaced until it is closed.
+    while (Get-Process -Name Roamer -ErrorAction SilentlyContinue) {
+        Write-Host "Navisworks is running. Close it, then press Enter (or Ctrl+C to stop)." -ForegroundColor Yellow
+        [void](Read-Host)
+    }
+
+    $setup = Join-Path $Out "CamelWorksSetup.exe"
+    $run = Start-Process -FilePath $setup -ArgumentList '/silent' -Wait -PassThru
+
+    if ($run.ExitCode -ne 0) {
+        throw "The installer reported a failure (exit code $($run.ExitCode)). Run $setup by hand to see why."
+    }
+
+    $plugins = Join-Path $env:APPDATA "Autodesk\ApplicationPlugins\CamelWorks.bundle"
+
+    foreach ($year in $years) {
+        if (-not (Test-Path (Join-Path $plugins "$year\CamelWorks.UI.dll"))) {
+            throw "The installer finished, but the $year files are not in $plugins."
+        }
+    }
+
+    [xml]$installed = Get-Content (Join-Path $plugins "PackageContents.xml") -Raw
+    Write-Host "Installed CamelWorks $($installed.ApplicationPackage.Version) in $plugins" -ForegroundColor Green
+
+    foreach ($year in $years) {
+        $manage = Join-Path $env:ProgramFiles "Autodesk\Navisworks Manage $year\Roamer.exe"
+        if (Test-Path $manage) {
+            Write-Host "Navisworks Manage $year loads it the next time it starts."
+        } else {
+            Write-Host "Navisworks Manage $year was not found in $env:ProgramFiles\Autodesk." -ForegroundColor Yellow
+        }
+    }
+}
 
 }
 finally {
