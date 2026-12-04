@@ -31,11 +31,15 @@ OUT = ROOT / "CamelWorks.UI" / "Resources"
 SOURCE = ("https://raw.githubusercontent.com/google/material-design-icons/master/symbols/web/"
           "{name}/materialsymbolsoutlined/{name}_24px.svg")
 
-# The glyph colour when a command belongs to no workspace. Autodesk's own ribbon icons are
-# near-black because the Navisworks ribbon is light on every supported release.
-INK = (0x33, 0x38, 0x3D)
+# The glyph colour for every ribbon icon: the same dark grey as the BIMCamel exporter's icons, so
+# the BIMCamel tools read as one black-and-white set on the Navisworks ribbon, which is light on
+# every supported release. The app windows still carry each app's colour in their own accents.
+INK = (0x2A, 0x2A, 0x2A)
 
-# One colour per ribbon panel, and the reason the tools stop looking alike.
+# One colour per ribbon panel. No longer drawn into the icons, which are all INK; kept because the
+# panel check below and the skin's family colours still name every panel here.
+#
+# Previously: one colour per ribbon panel, and the reason the tools stop looking alike.
 #
 # Twenty-seven near-black outline glyphs in one ribbon tab is twenty-seven of the same button: the
 # eye has nothing to sort them by, so every trip to the ribbon is a read rather than a glance.
@@ -93,7 +97,7 @@ ICONS = {
     "AppData":      "table_chart",
     "AppQuantify":  "calculate",
     "AppSets":      "filter_alt",
-    "AppScenes":    "palette",
+    "AppScenes":    "visibility",
     "AppExports":   "upload_file",
     "AppSite":      "my_location",
     "AppAutomate":  "account_tree",
@@ -491,7 +495,7 @@ def main():
             continue
 
         home = homes.get(command)
-        ink = FAMILY_INK.get(home, INK)
+        ink = INK
 
         for size in SIZES:
             (OUT / f"{command}_{size}.png").write_bytes(render(svg, size, ink))

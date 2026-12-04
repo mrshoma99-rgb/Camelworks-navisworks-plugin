@@ -36,6 +36,38 @@ namespace CamelWorks.Core.Tests
             };
 
         [Fact]
+        public void A_layer_keeps_the_hosts_references_to_its_elements()
+        {
+            // The references are what let a layer find its elements again without indexing the
+            // federation, so they have to survive a save and a reload exactly.
+            var target = LayerTarget.Elements(new[] { E("Wall 1"), E("Wall 2") })
+                                    .WithRefs(new[] { "scope-a|0001", "scope-a|0002", "scope-a|0001" });
+
+            var json = LayerStackJson.Write(new[] { new AppearanceLayer("a", "Walls", target) });
+            var read = LayerStackJson.Read(json).Single().Target;
+
+            Assert.Equal(2, read.Keys.Count);
+            Assert.Equal(new[] { "scope-a|0001", "scope-a|0002" }, read.Refs);
+        }
+
+        [Fact]
+        public void A_layer_saved_without_references_reads_with_none()
+        {
+            var json = LayerStackJson.Write(new[] { Layer("a", "Level 03") });
+
+            Assert.False(json.Items.Single().Has("refs"));
+            Assert.Empty(LayerStackJson.Read(json).Single().Target.Refs);
+        }
+
+        [Fact]
+        public void A_rule_target_takes_no_references()
+        {
+            var rule = LayerTarget.Everything().WithRefs(new[] { "scope-a|0001" });
+
+            Assert.Empty(rule.Refs);
+        }
+
+        [Fact]
         public void The_default_views_stack_keeps_the_key_the_single_stack_always_used()
         {
             // A project written before stacks were per scene. Its one stack has to open as the
@@ -197,6 +229,75 @@ namespace CamelWorks.Core.Tests
             section.Set("stack:", LayerStackJson.Write(Array.Empty<AppearanceLayer>()));
 
             Assert.Equal(new string?[] { "Looking north" }, StackLibrary.Scenes(section).ToArray());
+        }
+
+        [Fact]
+        public void A_group_is_a_name_layers_share_rather_than_a_container()
+        {
+            var section = JsonValue.Object();
+
+            var duct = Layer("duct", "Ducts");
+            duct.Group = "MEP";
+            var pipe = Layer("pipe", "Pipework");
+            pipe.Group = "MEP";
+            var frame = Layer("frame", "Concrete frame");
+
+            // An ungrouped layer between the two grouped ones: the case that distinguishes a
+            // shared name from a container.
+            StackLibrary.Write(section, null, new[] { duct, frame, pipe });
+
+            var back = StackLibrary.Read(section, null);
+
+            // Order is preserved. Order determines which layer wins, so two layers of one group
+            // must not become adjacent; a stack reordered on save would apply differently after
+            // a reopen.
+            Assert.Equal(new[] { "duct", "frame", "pipe" }, back.Select(l => l.Id).ToArray());
+            Assert.Equal(new string?[] { "MEP", null, "MEP" }, back.Select(l => l.Group).ToArray());
+        }
+
+        [Fact]
+        public void A_layer_in_no_group_writes_no_group_at_all()
+        {
+            var json = LayerStackJson.Write(new[] { Layer("a", "Level 03") });
+
+            // So a project with no grouping serialises as it did before Group existed.
+            Assert.False(json.Items.First().Has("group"));
+        }
+
+        [Fact]
+        public void A_blank_group_reads_back_as_no_group()
+        {
+            // A hand-edited file, or one from a build that wrote the key unconditionally. An
+            // empty group name would file the layer under a group with no name.
+            var saved = JsonValue.Array(new[]
+            {
+                JsonValue.Object()
+                    .Set("id", JsonValue.String("a"))
+                    .Set("name", JsonValue.String("Level 03"))
+                    .Set("group", JsonValue.String("   "))
+                    .Set("keys", JsonValue.Array(Array.Empty<JsonValue>())),
+            });
+
+            Assert.Null(LayerStackJson.Read(saved).Single().Group);
+        }
+
+        [Fact]
+        public void A_group_travels_with_a_copied_stack()
+        {
+            var duct = Layer("duct", "Ducts");
+            duct.Group = "MEP";
+
+            // Copying to another viewpoint must carry grouping, or the copy arrives flat.
+            Assert.Equal("MEP", StackLibrary.Copy(new[] { duct }, 7).Single().Group);
+        }
+
+        [Fact]
+        public void Renaming_a_layer_leaves_it_in_its_group()
+        {
+            var duct = Layer("duct", "Ducts");
+            duct.Group = "MEP";
+
+            Assert.Equal("MEP", duct.With(name: "Ductwork").Group);
         }
     }
 }

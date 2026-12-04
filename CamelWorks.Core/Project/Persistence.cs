@@ -224,9 +224,19 @@ namespace CamelWorks.Core.Project
             if (layer.Target.Expression != null)
                 json.Set("expression", SetExpressionJson.Write(layer.Target.Expression));
             else
+            {
                 json.Set("keys", JsonValue.Array(layer.Target.Keys.Select(k => JsonValue.String(k.ToString()))));
 
+                // Written only when there are any, so a layer without them saves as it did before.
+                if (layer.Target.Refs.Count > 0)
+                    json.Set("refs", JsonValue.Array(layer.Target.Refs.Select(JsonValue.String)));
+            }
+
             if (layer.Note != null) json.Set("note", JsonValue.String(layer.Note));
+
+            // Written only when set, so a stack with no grouping serialises as it did before
+            // Group existed.
+            if (!string.IsNullOrWhiteSpace(layer.Group)) json.Set("group", JsonValue.String(layer.Group!));
             if (layer.Visible != null) json.Set("visible", JsonValue.String(layer.Visible.Value ? "yes" : "no"));
             if (layer.Colour != null) json.Set("colour", JsonValue.String(layer.Colour.Value.ToString()));
 
@@ -284,12 +294,21 @@ namespace CamelWorks.Core.Project
                                   + saved.Count.ToString(CultureInfo.InvariantCulture)
                                   + " elements — the rest could not be read";
 
-                target = LayerTarget.Elements(keys, description);
+                var refs = json.Has("refs")
+                    ? json["refs"].Items.Select(r => r.AsString()).Where(r => !string.IsNullOrEmpty(r)).Select(r => r!)
+                    : null;
+
+                target = LayerTarget.Elements(keys, description).WithRefs(refs);
             }
+
+            // Blank folds to null: the panel groups by this name, and an empty string would file
+            // the layer under a group with no name.
+            var group = json["group"].AsString();
 
             var layer = new AppearanceLayer(id!, name!, target)
             {
                 Note = json["note"].AsString(),
+                Group = string.IsNullOrWhiteSpace(group) ? null : group,
                 IsEnabled = json["enabled"].AsString() != "no",
             };
 

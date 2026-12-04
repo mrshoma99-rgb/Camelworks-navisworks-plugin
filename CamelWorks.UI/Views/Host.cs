@@ -459,7 +459,11 @@ namespace CamelWorks.UI.Views
 
             try
             {
-                var assembly = Assembly.Load("CamelWorks.Nav.Clash");
+                // A developer build carries its own name after "CamelWorks.UI"; its clash adapter carries the
+                // same, and the installed one would bind to the installed Core and Nav instead.
+                var own = typeof(Host).Assembly.GetName().Name ?? "CamelWorks.UI";
+                var build = own.StartsWith("CamelWorks.UI", StringComparison.Ordinal) ? own.Substring("CamelWorks.UI".Length) : string.Empty;
+                var assembly = Assembly.Load("CamelWorks.Nav.Clash" + build);
                 var type = assembly.GetType("CamelWorks.Nav.Clash.NavClashSource", throwOnError: false);
 
                 if (type == null)

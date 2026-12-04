@@ -169,6 +169,9 @@ namespace CamelWorks.UI.Shell
             ["viewpoints"] = (new[] { "views", "saved viewpoints", "renumber", "rename" },
                 new[] { "two hundred viewpoints named Viewpoint", "renaming these one at a time" }),
 
+            ["scenesettings"] = (new[] { "viewpoint change", "follow viewpoint", "layers settings" },
+                new[] { "layers change when I change viewpoint", "apply layers automatically" }),
+
             ["sectionbox"] = (new[] { "section", "clip", "cut", "crop" },
                 new[] { "I cannot see inside", "turning sectioning off loses my box" }),
 

@@ -2,7 +2,7 @@
 
 > The selections everything else works on.
 
-The set is the suite's common currency — [Appearance](Scene-Kit#appearance) colours by it,
+The set is the suite's common currency — [Appearance](View-Manager#appearance) colours by it,
 [Takeoff](Quantify#takeoff) measures it, [Extract](Export-Kit#extract) cuts it — so this app is
 where a coordinator's week starts.
 
@@ -51,7 +51,7 @@ It handles both layouts a project actually keeps — a row per set, or a sheet o
 The row and column numbers stay typed, because they are read straight off the sheet preview sitting
 beside them.
 
-Afterwards: colour them in Scene Kit, or take quantities off them in Quantify.
+Afterwards: colour them in View Manager, or take quantities off them in Quantify.
 
 ---
 

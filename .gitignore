@@ -8,3 +8,6 @@ installer-out/
 payload.zip
 shots/
 __pycache__/
+.local-build/
+out/
+global.json.local-build

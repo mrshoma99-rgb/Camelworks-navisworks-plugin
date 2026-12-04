@@ -1,4 +1,4 @@
-# Scene Kit
+# View Manager
 
 > What is visible, and what colour it is.
 

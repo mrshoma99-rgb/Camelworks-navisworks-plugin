@@ -128,6 +128,7 @@ namespace CamelWorks.Core.Appearance
                     Colour = from.Colour,
                     Transparency = from.Transparency,
                     Note = from.Note,
+                    Group = from.Group,
                 };
 
                 copies.Add(copy);

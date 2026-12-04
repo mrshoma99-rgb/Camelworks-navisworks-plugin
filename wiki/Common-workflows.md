@@ -106,7 +106,7 @@ The freeze is hashed, so an edited record cannot pass as genuine.
 
 ## Handover Friday
 
-- **[Scene Kit ▸ Appearance](Scene-Kit#appearance)** → *Scan the model*, adopt or clear whatever
+- **[View Manager ▸ Appearance](View-Manager#appearance)** → *Scan the model*, adopt or clear whatever
   somebody else left coloured or hidden. A federation nobody can explain is a federation nobody
   accepts.
 - **[Export Kit ▸ Compile](Export-Kit#compile)** → the delivery folder into one federation, newest

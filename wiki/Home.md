@@ -40,7 +40,7 @@ and lets you correct it.
 | [Data Manager](Data-Manager) | What the elements carry, and the pen to fix it |
 | [Quantify](Quantify) | Numbers out of the model, the way a bill wants them |
 | [Sets Manager](Sets-Manager) | The selections everything else works on |
-| [Scene Kit](Scene-Kit) | What is visible, and what colour it is |
+| [View Manager](View-Manager) | What is visible, and what colour it is |
 | [Export Kit](Export-Kit) | The model as a file somebody else opens |
 | [Site Pack](Site-Pack) | The model reaching the people building it |
 | [Automate](Automate) | Doing all of it again next Friday, in one press |

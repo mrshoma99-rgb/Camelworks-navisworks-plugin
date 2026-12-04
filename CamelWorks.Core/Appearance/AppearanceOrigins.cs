@@ -136,7 +136,9 @@ namespace CamelWorks.Core.Appearance
         /// <param name="id">The new layer's id.</param>
         /// <param name="where">How the place reads, for the layer's name.</param>
         /// <exception cref="ArgumentException">No nodes were given.</exception>
-        public AppearanceLayer AsLayer(IReadOnlyList<ElementKey> nodes, string id, string? where = null)
+        /// <param name="refs">The host's references to the nodes, when it gave them.</param>
+        public AppearanceLayer AsLayer(IReadOnlyList<ElementKey> nodes, string id, string? where = null,
+                                       IEnumerable<string>? refs = null)
         {
             if (nodes == null || nodes.Count == 0)
                 throw new ArgumentException("a layer needs somewhere to point", nameof(nodes));
@@ -147,7 +149,7 @@ namespace CamelWorks.Core.Appearance
                 nodes,
                 nodes.Count == 1
                     ? place + " and everything under it"
-                    : place + ", and everything under them");
+                    : place + ", and everything under them").WithRefs(refs);
 
             return new AppearanceLayer(id, place + " — " + Describe(), target)
             {

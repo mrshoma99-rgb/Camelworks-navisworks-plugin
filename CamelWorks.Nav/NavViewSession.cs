@@ -220,7 +220,7 @@ namespace CamelWorks.Nav
             // reads back every element its layers cover, and resolving each of those separately is
             // a search of the document per element inside one call — no progress, no Stop, and on a
             // federation a window that stops answering. See NavDocument.IndexForBulk.
-            _document.IndexForBulk(keys.Count);
+            _document.IndexForBulk(keys);
 
             foreach (var key in keys)
             {
@@ -338,6 +338,7 @@ namespace CamelWorks.Nav
             var nodes = new List<ModelItem>();
 
             var walked = 0;
+            var seen = 0;
 
             foreach (var step in _document.WalkTree(scope))
             {
@@ -350,17 +351,24 @@ namespace CamelWorks.Nav
                 var item = step.Item!;
                 var geometry = item.Geometry;
 
+                // Reported on every node rather than only on the ones carrying geometry.
+                //
+                // The progress callback is also what lets the pane breathe: it is where the UI
+                // repaints and where Stop is read. Branches: Walking is zero at every yield, so
+                // pumping here is safe. But a federation's interior nodes outnumber its leaves,
+                // and reporting only on leaves left long stretches of a storey's structure with
+                // no call at all - so the bar sat still and Stop went unread through them.
+                seen++;
+
+                if (onProgress != null && !onProgress(seen))
+                    return new OriginReport(Array.Empty<ScannedOrigin>(), walked, nodes.Count, true);
+
                 Colour? colour = null;
                 double? transparency = null;
 
                 if (geometry != null)
                 {
                     walked++;
-
-                    // Counted and reported per element, as ScanAppearance does, so the bar moves
-                    // and Stop answers for the whole walk.
-                    if (onProgress != null && !onProgress(walked))
-                        return new OriginReport(Array.Empty<ScannedOrigin>(), walked, nodes.Count, true);
 
                     if (!Same(geometry.PermanentColor, geometry.OriginalColor))
                         colour = NavValues.ToColour(geometry.PermanentColor);

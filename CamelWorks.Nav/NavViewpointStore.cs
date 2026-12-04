@@ -135,7 +135,9 @@ namespace CamelWorks.Nav
         /// <inheritdoc />
         public bool Apply(string viewId)
         {
-            var found = Find(viewId);
+            // The document's own viewpoint where it can be had, not the copy the saved-item
+            // collection hands out: a copy has been seen to say it holds colours and return none.
+            var found = FindLive(viewId) ?? Find(viewId);
 
             if (found == null)
             {
@@ -248,13 +250,19 @@ namespace CamelWorks.Nav
         /// VisibilityOverrides.Hidden — so the level is the host's own answer, and every origin
         /// here is marked read rather than worked out.
         ///
-        /// It is also sparse and moves nothing. The records name only the nodes that carry
-        /// something, so there is no walk of the federation; the only cost is counting the geometry
-        /// under each of those few nodes, which is bounded by their subtrees.
+        /// It also moves nothing. The records name only the nodes that carry something, so there
+        /// is no walk of the federation. Each record counts as one item: counting the geometry
+        /// under each would mean a subtree walk per record, and a viewpoint can record thousands.
         /// </summary>
         /// <param name="viewId">Which viewpoint.</param>
-        public OriginReport? ReadOrigins(string viewId)
+        /// <param name="step">Called with the records read so far; false stops the read.</param>
+        /// <param name="say">Called with what the read is doing now, for the progress line.</param>
+        public OriginReport? ReadOrigins(string viewId, Func<int, bool>? step = null, Action<string>? say = null)
         {
+            _say = say;
+            _clock.Restart();
+            Say("Finding the viewpoint...");
+
             var found = Find(viewId);
 
             if (found == null)
@@ -263,41 +271,320 @@ namespace CamelWorks.Nav
                 return null;
             }
 
+            return Read(found, "\"" + viewId + "\"", step, false, Find(viewId));
+        }
+
+        /// <inheritdoc />
+        public OriginReport? ReadOnScreen(Func<int, bool>? step = null, bool shownColours = false, Action<string>? say = null)
+        {
+            _say = say;
+            _clock.Restart();
+            Say("Capturing the view...");
+
+            SavedViewpoint? captured;
+
+            try
+            {
+                // The host records what is hidden and overridden right now into a viewpoint
+                // object, whatever its "Save Hide/Required Attributes" and "Override Material"
+                // options say. That is the state on screen without walking the tree.
+                captured = Host.SavedViewpoints.CaptureRuntimeOverrides() as SavedViewpoint;
+            }
+            catch (Exception e)
+            {
+                _problem = "Navisworks would not capture what is on screen: " + e.Message;
+                return null;
+            }
+
+            if (captured == null)
+            {
+                _problem = "Navisworks would not capture what is on screen.";
+                return null;
+            }
+
+            // A captured viewpoint is not part of the document, and the items it reports can be
+            // copies that belong to no document, which Navisworks then refuses everywhere else. So
+            // it is added to the saved viewpoints, read from there, and removed after, so that
+            // what is read are the document's own items and nothing is left behind. The copy is
+            // found again by a name nothing else carries: saved items in a published NWD can share
+            // an empty Guid, so telling the new item apart by Guid found nothing.
+            var marker = "CamelWorks scan " + Guid.NewGuid().ToString("N");
+
+            SavedViewpoint? added = null;
+
+            _applying++;
+
+            try
+            {
+                var copy = (SavedViewpoint)captured.CreateCopy();
+                copy.DisplayName = marker;
+
+                Host.SavedViewpoints.AddCopy(Host.SavedViewpoints.RootItem, copy);
+
+                added = Children(Host.SavedViewpoints.RootItem).OfType<SavedViewpoint>().LastOrDefault(
+                    v => string.Equals(v.DisplayName, marker, StringComparison.Ordinal));
+
+                if (added == null)
+                {
+                    _problem = "Navisworks would not add the captured view to the saved viewpoints, "
+                               + "so what is on screen could not be read.";
+                    return null;
+                }
+
+                Say("Captured and copied.");
+                return Read(added, "the current view", step, shownColours, captured);
+            }
+            catch (Exception e)
+            {
+                _problem = "Navisworks would not report what is hidden and overridden on screen: " + e.Message;
+                return null;
+            }
+            finally
+            {
+                if (added != null)
+                {
+                    try { Host.SavedViewpoints.Remove(Host.SavedViewpoints.RootItem, added); }
+                    catch (Exception) { }
+                }
+
+                _applying--;
+            }
+        }
+
+        private OriginReport? Read(SavedViewpoint found, string what, Func<int, bool>? step, bool screen = false,
+                                   params SavedViewpoint?[] others)
+        {
+            var captureTime = _clock.Elapsed;
+            _depths.Clear();
+            _ownTicks = _wrapTicks = _depthTicks = 0;
             var origins = new List<ScannedOrigin>();
             var node = 0;
+            var lost = 0;
+            var read = 0;
+            var stopped = false;
+            var hiddenRecords = 0;
+            var colourRecords = 0;
+            var empty = 0;
+            string? refused = null;
 
+            // Hidden items and colours are read separately, so a host that refuses one still
+            // answers the other, and the refusal is reported with its reason.
             try
             {
                 var hidden = found.GetVisibilityOverrides();
 
+                Say("Asking for the hidden items...");
+
                 if (hidden != null)
+                {
+                    var total = hidden.Hidden.Count;
+
                     foreach (ModelItem item in hidden.Hidden)
-                        Add(origins, ref node, item, true, null, null);
+                    {
+                        if (step != null && !step(read++)) { stopped = true; break; }
+                        hiddenRecords++;
+                        if (hiddenRecords % 250 == 0) Say("Reading hidden items: " + hiddenRecords + " of " + total + ".");
+                        if (!Add(origins, ref node, item, true, null, null)) lost++;
+                    }
+                }
 
-                var appearance = found.GetAppearanceOverrides();
+                Say("Read " + hiddenRecords + " hidden items.");
+            }
+            catch (Exception e)
+            {
+                refused = "hidden items: " + e.Message;
+            }
 
+            // The colours are asked of every form of the viewpoint there is: the one read for the
+            // hidden items, then the others the caller has (the document's copy, the raw capture of
+            // the screen). Navisworks has been seen to say a viewpoint holds colour overrides and
+            // return an empty list from one of them; what each one returned is reported.
+            var hiddenTime = _clock.Elapsed;
+            Say("Asking for the colours...");
+
+            var askedOf = new List<string>();
+            AppearanceOverrides? appearance = null;
+            var suppliedBy = -1;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+
+            var sources = new List<SavedViewpoint> { found };
+            foreach (var other in others) if (other != null) sources.Add(other);
+
+            if (!stopped)
+            {
+                for (var i = 0; i < sources.Count && appearance == null; i++)
+                {
+                    try
+                    {
+                        var got = sources[i].GetAppearanceOverrides();
+                        var count = got?.MaterialOverrides?.Count ?? 0;
+
+                        askedOf.Add(count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+                        if (count > 0)
+                        {
+                            appearance = got;
+                            suppliedBy = i;
+                        }
+                    }
+                    catch (Exception e)
+                    {
+                        askedOf.Add("refused (" + e.Message + ")");
+                    }
+                }
+            }
+
+            var askedFor = clock.Elapsed;
+
+            // Records naming items outside the document, waiting to be found by GUID in one pass.
+            var direct = 0;
+            var pending = new List<(Guid Guid, Colour? Colour, double? Transparency)>();
+
+            try
+            {
                 if (appearance != null)
                     foreach (var over in appearance.MaterialOverrides)
                     {
-                        if (over == null || over.Item == null) continue;
+                        if (step != null && !step(read++)) { stopped = true; break; }
 
-                        var colour = NavValues.ToColour(over.Color);
+                        colourRecords++;
+                        if (colourRecords % 250 == 0)
+                            Say("Reading colour records: " + colourRecords + " of " + appearance.MaterialOverrides.Count + ".");
 
-                        Add(origins, ref node, over.Item, false, colour, over.Transparency);
+                        if (over == null || over.Item == null || (over.Color == null && over.Transparency == null))
+                        {
+                            empty++;
+                            continue;
+                        }
+
+                        // A transparency-only override has no colour.
+                        var colour = over.Color == null ? (Colour?)null : NavValues.ToColour(over.Color);
+
+                        // An item from outside the document waits for the one pass below. Looking
+                        // each up on its own was a search of the model per record, and a view
+                        // colouring a few thousand items took minutes.
+                        var started = _clock.ElapsedTicks;
+                        var own = _document.Own(over.Item, out var modelIndex);
+                        _ownTicks += _clock.ElapsedTicks - started;
+
+                        if (own == null)
+                        {
+                            var guid = SafeGuid(over.Item);
+                            if (guid == Guid.Empty) lost++;
+                            else pending.Add((guid, colour, over.Transparency));
+                            continue;
+                        }
+
+                        direct++;
+                        if (!Add(origins, ref node, own, false, colour, over.Transparency, owned: true, modelIndex: modelIndex)) lost++;
                     }
             }
-            catch (Exception)
+            catch (Exception e)
             {
-                // The host would not report the viewpoint's own records. Said rather than quietly
-                // falling back to applying it and scanning, which would move the view and replace
-                // what is currently coloured - a destructive answer to a read.
-                _problem = "Navisworks would not report what \"" + viewId + "\" records. "
-                         + "Go to the viewpoint yourself and press \"Scan the model\" instead.";
+                refused = (refused == null ? string.Empty : refused + "; ") + "colours: " + e.Message;
+            }
 
+            var byGuid = 0;
+
+            if (pending.Count > 0 && !stopped)
+            {
+                Say("Finding " + pending.Count + " coloured items by GUID in one pass of the model...");
+                var wanted = new Dictionary<Guid, ModelItem?>();
+                foreach (var p in pending) wanted[p.Guid] = null;
+
+                var left = wanted.Count;
+
+                try
+                {
+                    foreach (ModelItem item in Host.Models.RootItemDescendantsAndSelf)
+                    {
+                        var g = item.InstanceGuid;
+                        if (g == Guid.Empty || !wanted.TryGetValue(g, out var already) || already != null) continue;
+
+                        wanted[g] = item;
+                        if (--left == 0) break;
+                    }
+                }
+                catch (Exception e)
+                {
+                    refused = (refused == null ? string.Empty : refused + "; ") + "finding coloured items: " + e.Message;
+                }
+
+                foreach (var p in pending)
+                {
+                    if (wanted.TryGetValue(p.Guid, out var own) && own != null
+                        && Add(origins, ref node, own, false, p.Colour, p.Transparency, owned: true))
+                        byGuid++;
+                    else
+                        lost++;
+                }
+            }
+
+            var colourTime = clock.Elapsed;
+
+            // A viewpoint can hold colours that GetAppearanceOverrides does not return: Navisworks
+            // says it has them and hands back an empty list. What is on screen can still be read,
+            // because each item's geometry reports the colour it shows next to its own. Only for
+            // the view on screen; a saved viewpoint that is not open shows none of its colours.
+            var fromGeometry = 0;
+
+            if (screen && !stopped && colourRecords == 0)
+            {
+                try
+                {
+                    fromGeometry = ReadShownColours(origins, ref node, ref lost, step, ref read, ref stopped);
+                }
+                catch (Exception e)
+                {
+                    refused = (refused == null ? string.Empty : refused + "; ") + "colours on screen: " + e.Message;
+                }
+            }
+
+            if (refused != null && origins.Count == 0)
+            {
+                _problem = "Navisworks would not report what " + what + " records (" + refused + ").";
                 return null;
             }
 
-            _problem = null;
+            // What was read, said in numbers whenever anything was left out, so an answer with no
+            // colours can be told apart from a record that holds none.
+            var notes = new List<string>();
+            var n = System.Globalization.CultureInfo.InvariantCulture;
+
+            if (lost > 0)
+                notes.Add(lost.ToString(n) + " records name items that could not be found in the model.");
+
+            if (empty > 0)
+                notes.Add(empty.ToString(n) + " of " + colourRecords.ToString(n)
+                          + " colour records named no item or no colour.");
+
+            if (colourRecords == 0 && fromGeometry == 0 && SafeHasColours(found))
+                notes.Add("Navisworks says " + what + " holds colour overrides, but its list of them came back empty "
+                          + "(entries returned, by each form of the viewpoint asked: " + string.Join(", ", askedOf) + ")."
+                          + (screen ? " No visible element on screen shows a colour or transparency other than the model's own either." : string.Empty));
+
+            if (refused != null)
+                notes.Add("Navisworks refused part of the read (" + refused + ").");
+
+            // Where the colours came from and what they cost, whenever that was noticeable or
+            // anything had to be looked up: the numbers to go on if a scan is slow.
+            notes.Add("Time taken: " + Seconds(captureTime) + " to capture, " + Seconds(hiddenTime - captureTime)
+                      + " for " + hiddenRecords.ToString(n) + " hidden items, " + Seconds(colourTime - hiddenTime)
+                      + " for " + colourRecords.ToString(n) + " colour records. Of that, "
+                      + Seconds(Ticks(_ownTicks)) + " finding the document's items, " + Seconds(Ticks(_wrapTicks))
+                      + " keying them, " + Seconds(Ticks(_depthTicks)) + " measuring depth.");
+
+            if (colourRecords > 0 && (pending.Count > 0 || colourTime.TotalSeconds >= 5))
+                notes.Add("Colours came from form " + (suppliedBy + 1).ToString(n) + " of the viewpoint ("
+                          + string.Join(", ", askedOf) + " entries returned); " + direct.ToString(n)
+                          + " named document items, " + byGuid.ToString(n) + " were found by GUID in one pass. "
+                          + "Asking took " + askedFor.TotalSeconds.ToString("0.0", n) + " s, reading "
+                          + (colourTime - askedFor).TotalSeconds.ToString("0.0", n) + " s.");
+
+            _problem = notes.Count == 0
+                ? null
+                : "Read " + hiddenRecords.ToString(n) + " hidden and " + (colourRecords + fromGeometry).ToString(n)
+                  + " colour records. " + string.Join(" ", notes);
 
             // Deepest first, as a scan reports them, because that is the order layers go in.
             var ordered = origins.OrderByDescending(o => o.Origin.Depth)
@@ -306,68 +593,190 @@ namespace CamelWorks.Nav
 
             // Nothing was walked: the records name their own nodes, so there is no element count
             // to report and nothing that could have been stopped part way.
-            return new OriginReport(ordered, 0, ordered.Count, false);
+            return new OriginReport(ordered, 0, ordered.Count, stopped);
+        }
+
+        /// <summary>
+        /// Adds an origin for each item whose geometry shows a colour or transparency other than the
+        /// one the model gave it, which is what a viewpoint's colour overrides do once it is on
+        /// screen. Returns how many were found.
+        /// </summary>
+        private int ReadShownColours(List<ScannedOrigin> origins, ref int node, ref int lost,
+                                     Func<int, bool>? step, ref int read, ref bool stopped)
+        {
+            var found = 0;
+
+            // A walk down from the model roots that skips whatever is hidden: a hidden branch shows
+            // no colour, and on a viewpoint that hides a good part of the model that is most of
+            // the walk saved. Each node's children are taken as a list before anything is done
+            // with them, so nothing is enumerated while the progress line lets Navisworks run.
+            var stack = new Stack<ModelItem>();
+            foreach (ModelItem root in Host.Models.RootItems) stack.Push(root);
+
+            while (stack.Count > 0)
+            {
+                var item = stack.Pop();
+
+                if (step != null && !step(read++)) { stopped = true; break; }
+
+                if (item.IsHidden) continue;
+
+                var children = item.Children.ToList();
+
+                if (children.Count > 0)
+                {
+                    for (var i = children.Count - 1; i >= 0; i--) stack.Push(children[i]);
+                    continue;
+                }
+
+                if (!item.HasGeometry) continue;
+
+                var geometry = item.Geometry;
+                if (geometry == null) continue;
+
+                // Against the original, not the permanent value: Navisworks puts a viewpoint's colours
+                // on as ordinary overrides, so the permanent value is the override itself and
+                // comparing with it found nothing.
+                var colour = Same(geometry.ActiveColor, geometry.OriginalColor)
+                    ? (Colour?)null
+                    : NavValues.ToColour(geometry.ActiveColor);
+
+                var transparency = Math.Abs(geometry.ActiveTransparency - geometry.OriginalTransparency) < 0.002
+                    ? (double?)null
+                    : geometry.ActiveTransparency;
+
+                if (colour == null && transparency == null) continue;
+
+                found++;
+                if (!Add(origins, ref node, item, false, colour, transparency)) lost++;
+            }
+
+            return found;
+        }
+
+        private static bool Same(Color? a, Color? b)
+        {
+            if (a == null || b == null) return a == null && b == null;
+
+            const double near = 1.0 / 512;
+
+            return Math.Abs(a.R - b.R) < near && Math.Abs(a.G - b.G) < near && Math.Abs(a.B - b.B) < near;
+        }
+
+        private readonly System.Diagnostics.Stopwatch _clock = new System.Diagnostics.Stopwatch();
+        private readonly Dictionary<ModelItem, int> _depths = new Dictionary<ModelItem, int>();
+        private long _ownTicks;
+        private long _wrapTicks;
+        private long _depthTicks;
+        private Action<string>? _say;
+
+        /// <summary>Tell the progress line what the read is doing, with the time so far.</summary>
+        private void Say(string what) =>
+            _say?.Invoke(what + " (" + Seconds(_clock.Elapsed) + ")");
+
+        private static TimeSpan Ticks(long stopwatchTicks) =>
+            TimeSpan.FromSeconds(stopwatchTicks / (double)System.Diagnostics.Stopwatch.Frequency);
+
+        private static string Seconds(TimeSpan span) =>
+            span.TotalSeconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s";
+
+        private static Guid SafeGuid(ModelItem item)
+        {
+            try { return item.InstanceGuid; }
+            catch (Exception) { return Guid.Empty; }
+        }
+
+        private static bool SafeHasColours(SavedViewpoint view)
+        {
+            try { return view.ContainsAppearanceOverrides; }
+            catch (Exception) { return false; }
         }
 
         /// <summary>One of a viewpoint's records, as an origin at the node it names.</summary>
-        private void Add(List<ScannedOrigin> origins, ref int node, ModelItem item,
-                         bool hidden, Colour? colour, double? transparency)
+        private bool Add(List<ScannedOrigin> origins, ref int node, ModelItem item,
+                         bool hidden, Colour? colour, double? transparency, bool owned = false,
+                         int modelIndex = -1)
         {
-            if (!(_document.Wrap(item) is IModelItem ours)) return;
+            // An item outside the document - the raw capture of the screen hands those out - is
+            // looked up again by its key, which for an element with a GUID is a native search. One
+            // that cannot be found is counted with the lost, rather than turned into a layer that
+            // Navisworks will refuse. No index is built for it: that is a walk of the federation.
+            // A caller that already holds the document's own item says so, so it is not looked up
+            // a second time: one look-up per record is the cost of a scan.
+            var looked = _clock.ElapsedTicks;
+            var mine = owned ? item : _document.Own(item, out modelIndex);
+            _ownTicks += _clock.ElapsedTicks - looked;
+
+            if (mine != null)
+            {
+                item = mine;
+            }
+            else
+            {
+                ModelItem? own = null;
+
+                try
+                {
+                    using (_document.WithoutIndex())
+                        own = (_document.Resolve(NavKeys.Of(item)) as NavModelItem)?.Item;
+                }
+                catch (Exception)
+                {
+                    own = null;
+                }
+
+                own = own == null ? null : _document.Own(own);
+                if (own == null) return false;
+
+                item = own;
+            }
+
+            var wrapping = _clock.ElapsedTicks;
+            var wrapped = _document.WrapAt(item, modelIndex);
+            _wrapTicks += _clock.ElapsedTicks - wrapping;
+
+            if (!(wrapped is IModelItem ours)) return false;
+
+            // Remembered, so a layer made from this record finds its items again without an
+            // index of the federation. Turning such a layer off re-applies the stack, and that
+            // resolves every key the layer names.
+            _document.RememberOwn(ours.Key, item);
+
+            // One per record, not a count of the elements under it. Counting meant walking the
+            // subtree of every record, and a viewpoint that hides four thousand items one by one
+            // made that four thousand walks with nothing on screen to say so.
+            var measuring = _clock.ElapsedTicks;
+            var depth = Depth(item);
+            _depthTicks += _clock.ElapsedTicks - measuring;
 
             origins.Add(new ScannedOrigin(ours, new AppearanceOrigin(
-                node++, Depth(item), Under(item), hidden, colour, transparency, isRead: true)));
+                node++, depth, 1, hidden, colour, transparency, isRead: true)));
+
+            return true;
         }
 
         /// <summary>How deep a node is, a model root being zero.</summary>
-        private static int Depth(ModelItem item)
+        private int Depth(ModelItem item)
         {
-            var depth = 0;
-
+            // Siblings share a parent, and a viewpoint that colours fifty thousand items colours
+            // them in a few hundred places. Each parent's depth is worked out once and kept, so
+            // a record costs one step up instead of a walk to the root. Items are dictionary keys
+            // by NativeHandle.Equals and GetHashCode, which compare the native object.
             try
             {
-                foreach (var _ in item.Ancestors) depth++;
+                if (_depths.TryGetValue(item, out var known)) return known;
+
+                var parent = item.Parent;
+                var depth = parent == null ? 0 : Depth(parent) + 1;
+
+                _depths[item] = depth;
+                return depth;
             }
             catch (Exception)
             {
                 // A node the host will not walk up. Zero reads as a model root, which puts it at
                 // the bottom of the order rather than losing the row.
-            }
-
-            return depth;
-        }
-
-        /// <summary>
-        /// How many geometry elements sit under a node, itself included.
-        ///
-        /// DescendantsAndSelf is a lazy native collection, so this is a walk of that one subtree
-        /// and not of the document. It is paid once per record, and a viewpoint has a handful.
-        /// </summary>
-        private static int Under(ModelItem item)
-        {
-            try
-            {
-                NavDocument.Opened();
-
-                try
-                {
-                    var under = 0;
-
-                    foreach (ModelItem each in item.DescendantsAndSelf)
-                        if (each.HasGeometry) under++;
-
-                    return under;
-                }
-                finally
-                {
-                    NavDocument.Closed();
-                }
-            }
-            catch (Exception)
-            {
-                // A node the host will not open. One is the honest floor: the record names it, so
-                // it is at least itself.
-                return 1;
+                return 0;
             }
         }
 
@@ -562,6 +971,29 @@ namespace CamelWorks.Nav
             }
 
             return Try(() => Host.SavedViewpoints.Remove(found));
+        }
+
+        private SavedViewpoint? FindLive(string viewId)
+        {
+            if (string.IsNullOrWhiteSpace(viewId)) return null;
+
+            try
+            {
+                var root = Host.SavedViewpoints.RootItem;
+                if (root?.Children == null) return null;
+
+                SavedViewpoint? match = null;
+                Walk(root.Children, null, (item, path) =>
+                {
+                    if (match == null && string.Equals(path, viewId, StringComparison.OrdinalIgnoreCase)) match = item;
+                });
+
+                return match;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
         }
 
         private SavedViewpoint? Find(string viewId)

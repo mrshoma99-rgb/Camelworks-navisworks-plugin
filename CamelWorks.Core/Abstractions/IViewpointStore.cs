@@ -47,11 +47,33 @@ namespace CamelWorks.Core.Abstractions
         /// option, which no plug-in controls.
         /// </summary>
         /// <param name="viewId">Which viewpoint.</param>
+        /// <param name="step">
+        /// Called with the number of records read so far. Returning false stops the read, and the
+        /// report says it was stopped. A viewpoint can record thousands of items one by one.
+        /// </param>
         /// <returns>
         /// What it records, or null when the viewpoint is not there or the host would not report
         /// it, with <see cref="LastProblem"/> saying which.
         /// </returns>
-        OriginReport? ReadOrigins(string viewId);
+        /// <param name="say">Called with what the read is doing now, for the progress line.</param>
+        OriginReport? ReadOrigins(string viewId, Func<int, bool>? step = null, Action<string>? say = null);
+
+        /// <summary>
+        /// What is hidden and overridden on screen now, read without walking the tree.
+        ///
+        /// For the viewpoint open in Navisworks and for the default 3D view, which keeps no record
+        /// of its own. Colours applied after a viewpoint was saved are on screen but not in its
+        /// record, so this is the read that finds them.
+        /// </summary>
+        /// <param name="step">Called with the records read so far; false stops the read.</param>
+        /// <param name="shownColours">
+        /// Also read colours from what each element shows, for a viewpoint whose record does not
+        /// return its colours. That checks every element in the model, so it is asked for, not done
+        /// by default.
+        /// </param>
+        /// <returns>What is on screen, or null when the host would not report it.</returns>
+        /// <param name="say">Called with what the read is doing now, for the progress line.</param>
+        OriginReport? ReadOnScreen(Func<int, bool>? step = null, bool shownColours = false, Action<string>? say = null);
 
         /// <summary>Rename a saved viewpoint.</summary>
         bool Rename(string viewId, string newName);

@@ -15,7 +15,7 @@
 - [Data Manager](Data-Manager)
 - [Quantify](Quantify)
 - [Sets Manager](Sets-Manager)
-- [Scene Kit](Scene-Kit)
+- [View Manager](View-Manager)
 - [Export Kit](Export-Kit)
 - [Site Pack](Site-Pack)
 - [Automate](Automate)

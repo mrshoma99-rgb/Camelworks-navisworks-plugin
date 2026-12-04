@@ -151,10 +151,11 @@ namespace CamelWorks.UI.Shell
                 new AppTab("Generate Library", "setlib"),
                 new AppTab("Organise", "restructure")),
 
-            new App("scenes", "Scene Kit",
-                "What is visible, and what colour it is.", "Sets",
-                new AppTab("Appearance", "appearance"),
-                new AppTab("Viewpoints", "viewpoints")),
+            new App("scenes", "View Manager",
+                "Saved viewpoints, and what each one hides and colours.", "Sets",
+                new AppTab("Layers", "appearance"),
+                new AppTab("Viewpoints", "viewpoints"),
+                new AppTab("Settings", "scenesettings", aside: true)),
 
             new App("exports", "Export Kit",
                 "The model as a file for other applications.", "Batch",

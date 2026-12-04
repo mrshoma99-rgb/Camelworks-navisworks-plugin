@@ -63,11 +63,12 @@ namespace CamelWorks.UI.Views
 
                 // ---- Scenes ----
                 case "sets": return SetsViews.Builder();
-                case "appearance": return SetsViews.Appearance();
+                case "appearance": return SceneKit.Layers();
                 case "schedule": return OnModel(ScheduleWindow.Surface);
                 case "setlib": return OnModel(SetLibraryWindow.Surface);
                 case "restructure": return OnModel(RestructureWindow.Surface);
-                case "viewpoints": return SetsViews.Viewpoints();
+                case "viewpoints": return ViewpointKit.Viewpoints();
+                case "scenesettings": return SceneKit.Settings();
 
                 // ---- Deliver ----
                 case "extract": return OnModel(ExtractWindow.Surface);

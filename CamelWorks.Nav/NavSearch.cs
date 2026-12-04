@@ -98,7 +98,9 @@ namespace CamelWorks.Nav
             if (plan.MatchesEverything)
             {
                 foreach (var item in Everything()) result.Add(item);
-                return new SearchOutcome(KeysOf(result), result, true, notes);
+                // Not remembered: this is every element in the model, and holding all of them
+                // would cost more memory than the lookup it saves.
+                return new SearchOutcome(KeysOf(result, remember: false), result, true, notes);
             }
 
             var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -554,14 +556,20 @@ namespace CamelWorks.Nav
             }
         }
 
-        private static IReadOnlyList<ElementKey> KeysOf(ModelItemCollection items)
+        private IReadOnlyList<ElementKey> KeysOf(ModelItemCollection items, bool remember = true)
         {
             var keys = new List<ElementKey>(items.Count);
 
             foreach (ModelItem item in items)
             {
                 var key = NavKeys.Of(item);
-                if (!key.IsEmpty) keys.Add(key);
+                if (key.IsEmpty) continue;
+
+                keys.Add(key);
+
+                // The search already holds the element, so applying a layer aimed at it later
+                // needs no lookup and no index of the federation.
+                if (remember) _document.Remember(key, item);
             }
 
             return keys;

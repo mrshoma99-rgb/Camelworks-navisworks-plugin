@@ -87,9 +87,9 @@ namespace CamelWorks.UI.Shell
                 "The selections everything else works on — the builder, schedules, the library "
                 + "generator and reorganising."),
 
-            AppCmd("ID_CW_AppScenes", "Scene Kit", "scenes",
-                "What is visible and what colour it is — the appearance stack and the "
-                + "viewpoints."),
+            AppCmd("ID_CW_AppScenes", "View Manager", "scenes",
+                "Saved viewpoints, and what each one hides and colours: the layers of each "
+                + "viewpoint, and bulk operations on the viewpoints themselves."),
 
             AppCmd("ID_CW_AppExports", "Export Kit", "exports",
                 "The model as a file for other applications: IFC, GLB, a drawing, an extract or "

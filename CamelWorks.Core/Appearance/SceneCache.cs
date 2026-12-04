@@ -170,29 +170,44 @@ namespace CamelWorks.Core.Appearance
         ///
         /// Cache-aside, and the one place the decision is made, so the live scene and a viewpoint
         /// cannot drift apart on it.
+        ///
+        /// The scope is the caller's. This used to hard-code the whole document, which made every
+        /// read of any scene a walk of the entire federation: one host call for every node's
+        /// children, with no way to ask for less, so scanning a single viewpoint cost the same as
+        /// scanning everything.
         /// </summary>
         /// <param name="view">The session to scan through.</param>
+        /// <param name="scope">How much of the model to walk.</param>
         /// <param name="key">A viewpoint id, or <see cref="LiveScene"/>.</param>
         /// <param name="generation">The document generation now.</param>
         /// <param name="nowTicks">Now, as the session counts it.</param>
         /// <param name="again">True to scan even when there is a kept reading.</param>
         /// <param name="onProgress">Running count of elements walked; false stops the walk.</param>
         /// <returns>The reading, or null when the walk was stopped.</returns>
-        public SceneReading? Read(IViewSession view, string key, int generation, long nowTicks,
-                                  bool again, Func<int, bool>? onProgress)
+        public SceneReading? Read(IViewSession view, TraversalScope scope, string key,
+                                  int generation, long nowTicks, bool again,
+                                  Func<int, bool>? onProgress)
         {
             if (view == null) throw new ArgumentNullException(nameof(view));
             if (key == null) throw new ArgumentNullException(nameof(key));
 
-            if (!again)
+            // Only a walk of the whole document answers for a scene, so only that kind is served
+            // from the cache or filed in it. A narrower scan is a reading of part of a scene, and
+            // filed under the scene's key it would be handed back later as the whole answer — the
+            // same mistake Put refuses to make for a scan somebody stopped.
+            var whole = scope.Kind == TraversalScopeKind.WholeDocument;
+
+            if (whole && !again)
             {
                 var kept = Get(key, generation);
                 if (kept != null) return kept;
             }
 
-            var report = view.ScanOrigins(TraversalScope.WholeDocument, onProgress);
+            var report = view.ScanOrigins(scope, onProgress);
 
-            return Put(key, report, generation, nowTicks);
+            if (whole) return Put(key, report, generation, nowTicks);
+
+            return report.Stopped ? null : new SceneReading(key, report, generation, nowTicks);
         }
 
         /// <summary>Drop everything.</summary>

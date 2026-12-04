@@ -3310,12 +3310,12 @@ namespace CamelWorks.UI.Views
         /// <summary>Something failed, and this says what.</summary>
         /// <param name="message">The failure, in the user's terms.</param>
         public static UIElement Problem(string message) =>
-            Banner(message, Glyphs.Error, "RedBg", "RedBd", "RedTx");
+            Banner(message, Glyphs.Error, "RedBg", "RedBd", "RedTx", copy: true);
 
         /// <summary>Something worth knowing before pressing the button.</summary>
         /// <param name="message">The note.</param>
         public static UIElement Note(string message) =>
-            Banner(message, Glyphs.Warn, "AmberBg", "AmberBd", "AmberTx");
+            Banner(message, Glyphs.Warn, "AmberBg", "AmberBd", "AmberTx", copy: true);
 
         /// <summary>Something that went right, said once.</summary>
         /// <param name="message">What happened.</param>
@@ -3523,7 +3523,8 @@ namespace CamelWorks.UI.Views
             job?.Trouble(write?.LastProblem);
 
         private static UIElement Banner(string message, string glyph, string wash, string edge,
-                                        string ink, string? caption = null, Action? onClick = null)
+                                        string ink, string? caption = null, Action? onClick = null,
+                                        bool copy = false)
         {
             var text = new TextBlock
             {
@@ -3565,6 +3566,21 @@ namespace CamelWorks.UI.Views
             Grid.SetColumn(said, 1);
             row.Children.Add(said);
 
+            // Problems and warnings can be copied whole, so a report says exactly what the screen
+            // said rather than somebody's retyping of it.
+            if (copy)
+            {
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                System.Windows.Controls.Button? copier = null;
+                copier = Icon(Glyphs.Copy, "Copy this message", () => CopyMessage(message, copier!), ink);
+                copier.Margin = new Thickness(8, -4, -4, -4);
+                copier.VerticalAlignment = VerticalAlignment.Top;
+
+                Grid.SetColumn(copier, 2);
+                row.Children.Add(copier);
+            }
+
             var frame = new Border
             {
                 BorderThickness = new Thickness(1),
@@ -3577,6 +3593,27 @@ namespace CamelWorks.UI.Views
             frame.Tint(Border.BackgroundProperty, wash);
             frame.Tint(Border.BorderBrushProperty, edge);
             return frame;
+        }
+
+        /// <summary>
+        /// Put one message on the clipboard and show a tick on the button that did it.
+        /// </summary>
+        /// <param name="message">The message.</param>
+        /// <param name="button">The copy button, which says whether it worked.</param>
+        private static void CopyMessage(string message, System.Windows.Controls.Button button)
+        {
+            try
+            {
+                System.Windows.Clipboard.SetText(message ?? string.Empty);
+                button.Content = Glyph(Glyphs.Tick, 17, "Ok");
+                button.ToolTip = "Copied";
+            }
+            catch (Exception error)
+            {
+                // Another program holding the clipboard open. Said on the button, because the
+                // banner it sits in is the one thing that must not change.
+                button.ToolTip = "Could not copy it: " + Describe(error);
+            }
         }
 
         // -----------------------------------------------------------------------------------
@@ -5879,6 +5916,18 @@ namespace CamelWorks.UI.Views
 
         /// <summary>Two sheets: copy it.</summary>
         public const string Copy = "M9,9 L20,9 L20,20 L9,20 Z M5,15 L5,4 L16,4";
+
+        /// <summary>Read again: a circular arrow.</summary>
+        public const string Rescan = "M20,12 A8,8 0 1 1 17.7,6.4 M20,4 L20,8 L16,8";
+
+        /// <summary>Bring a file in: an arrow down onto a line.</summary>
+        public const string Import = "M12,3 L12,15 M7,10 L12,15 L17,10 M4,19 L20,19";
+
+        /// <summary>Send a file out: an arrow up from a line.</summary>
+        public const string Upload = "M12,9 L12,21 M7,14 L12,9 L17,14 M4,5 L20,5";
+
+        /// <summary>A result explained: a line rising across an axis.</summary>
+        public const string Trend = "M4,18 L4,8 M4,8 L8,11 L12,5 L16,8 L20,3";
 
         /// <summary>A ringed dot: put the camera on it.</summary>
         public const string Focus = "M12,8 A4,4 0 1 0 12.01,8 M12,2 L12,5 M12,19 L12,22 M2,12 L5,12 M19,12 L22,12";

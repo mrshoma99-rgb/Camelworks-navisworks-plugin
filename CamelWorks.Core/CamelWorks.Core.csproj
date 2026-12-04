@@ -24,6 +24,8 @@
     <Nullable>enable</Nullable>
     <LangVersion>10.0</LangVersion>
     <AssemblyName>CamelWorks.Core</AssemblyName>
+    <!-- tools/dev-reload.ps1 names every assembly after its build, so Navisworks can load it beside the installed one. -->
+    <AssemblyName Condition="'$(DevStamp)' != ''">CamelWorks.Core.$(DevStamp)</AssemblyName>
     <RootNamespace>CamelWorks.Core</RootNamespace>
     <Product>CamelWorks</Product>
     <Company>BIMCamel</Company>

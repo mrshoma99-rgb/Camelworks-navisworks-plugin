@@ -283,6 +283,9 @@ namespace CamelWorks.Nav
     {
         private readonly Dictionary<string, ModelItem> _index = new Dictionary<string, ModelItem>(StringComparer.Ordinal);
         private readonly List<NavModelSource> _models = new List<NavModelSource>();
+        /// <summary>Each model's root item, for matching items that carry no Model of their own.</summary>
+        private List<KeyValuePair<NavModelSource, ModelItem>>? _roots;
+        private int _rootsFor;
         private bool _indexed;
 
         /// <summary>
@@ -796,6 +799,21 @@ namespace CamelWorks.Nav
             // cheaper signal the host offers that a set has changed.
             var sets = new List<SelectionSet>();
 
+            // The document's own sets, not the copies the saved-item collection hands out. A copy
+            // answers with the right names and counts, but a layer coloured from the elements it
+            // returned changed nothing on screen, where the same elements selected by hand did.
+            try
+            {
+                var root = Document.SelectionSets.RootItem;
+                if (root?.Children != null) Collect(root.Children, sets);
+            }
+            catch (Exception)
+            {
+                sets.Clear();
+            }
+
+            if (sets.Count > 0) return sets;
+
             try
             {
                 Collect(Document.SelectionSets.ToSavedItemCollection(), sets);
@@ -822,7 +840,7 @@ namespace CamelWorks.Nav
             //
             // A long list is the other way round, and an appearance stack hands over every element
             // its layers touch. See IndexForBulk for where the two cross.
-            IndexForBulk(keys.Count);
+            IndexForBulk(keys);
 
             foreach (var key in keys)
             {
@@ -891,7 +909,41 @@ namespace CamelWorks.Nav
             foreach (var item in Leaves(Document.CurrentSelection.SelectedItems))
             {
                 var key = NavKeys.Of(item);
-                if (!key.IsEmpty) keys.Add(key);
+                if (key.IsEmpty) continue;
+
+                keys.Add(key);
+
+                // Held, so a layer made from the selection applies without looking its
+                // elements up again.
+                Remember(key, item);
+            }
+
+            return keys;
+        }
+
+        /// <summary>
+        /// The keys of the geometry-bearing nodes in or under some items, each held for later.
+        ///
+        /// A set can hold a file, a layer or a group as readily as the elements in it. An appearance
+        /// layer aimed at such a node read back nothing for it and never took, where the same
+        /// elements picked by selecting them did, because a selection is reduced to geometry first.
+        /// This gives a set the same treatment.
+        /// </summary>
+        /// <param name="items">The items, as the host gave them.</param>
+        public IReadOnlyList<ElementKey> LeafKeys(IEnumerable<ModelItem> items)
+        {
+            var keys = new List<ElementKey>();
+            if (items == null) return keys;
+
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var item in Leaves(items))
+            {
+                var key = NavKeys.Of(item);
+                if (key.IsEmpty || !seen.Add(key.ToString())) continue;
+
+                keys.Add(key);
+                Remember(key, item);
             }
 
             return keys;
@@ -938,26 +990,297 @@ namespace CamelWorks.Nav
             }
         }
 
-        private NavModelSource? ModelFor(ModelItem item)
-        {
-            var model = item.Model;
-            if (model == null) return null;
+        private int _noIndex;
 
-            foreach (var source in _models)
-                if (ReferenceEquals(source.Model, model)) return source;
+        /// <inheritdoc />
+        public IDisposable WithoutIndex()
+        {
+            _noIndex++;
+            return new Scope(() => _noIndex--);
+        }
+
+        private sealed class Scope : IDisposable
+        {
+            private Action? _end;
+
+            internal Scope(Action end) => _end = end;
+
+            public void Dispose()
+            {
+                _end?.Invoke();
+                _end = null;
+            }
+        }
+
+        /// <inheritdoc />
+        /// <remarks>
+        /// A reference is the model's scope and the host's path id within it. The scope, not the
+        /// model's position in the federation, so reordering or appending models cannot point a
+        /// reference at another model's element.
+        /// </remarks>
+        public IReadOnlyList<string> HostRefs(IReadOnlyCollection<ElementKey> keys)
+        {
+            var refs = new List<string>();
+            if (keys == null) return refs;
+
+            foreach (var key in keys)
+            {
+                if (key.IsEmpty || !_found.TryGetValue(key.ToString(), out var item) || item == null) continue;
+
+                try
+                {
+                    var id = Document.Models.CreatePathId(item);
+                    if (id == null || string.IsNullOrEmpty(id.PathId)) continue;
+                    if (id.ModelIndex < 0 || id.ModelIndex >= Document.Models.Count) continue;
+
+                    var scope = NavKeys.ScopeOf(Document.Models[id.ModelIndex]);
+                    refs.Add(scope + "|" + id.PathId);
+                }
+                catch (Exception)
+                {
+                    // An item the host will not give a reference for keeps only its key.
+                }
+            }
+
+            return refs;
+        }
+
+        /// <inheritdoc />
+        public int Recall(IReadOnlyCollection<string> refs, Func<int, bool>? step = null)
+        {
+            if (refs == null || refs.Count == 0) return 0;
+
+            var models = new Dictionary<string, int>(StringComparer.Ordinal);
+
+            for (var i = 0; i < Document.Models.Count; i++)
+            {
+                try { models[NavKeys.ScopeOf(Document.Models[i])] = i; }
+                catch (Exception) { }
+            }
+
+            var found = 0;
+            var seen = 0;
+
+            foreach (var text in refs)
+            {
+                if (step != null && !step(seen++)) break;
+
+                var cut = text?.IndexOf('|') ?? -1;
+                if (cut <= 0) continue;
+
+                if (!models.TryGetValue(text!.Substring(0, cut), out var index)) continue;
+
+                try
+                {
+                    var item = Document.Models.ResolvePathId(new Autodesk.Navisworks.Api.DocumentParts.ModelItemPathId
+                    {
+                        ModelIndex = index,
+                        PathId = text.Substring(cut + 1),
+                    });
+
+                    if (item == null) continue;
+
+                    // Keyed from the element found, so a reference that now lands on a different
+                    // element files it under that element's key and the layer does not claim it.
+                    Remember(NavKeys.Of(item), item);
+                    found++;
+                }
+                catch (Exception)
+                {
+                    // A path that no longer exists in this model. Skipped.
+                }
+            }
+
+            return found;
+        }
+
+        /// <summary>
+        /// Hold on to the item a key names, so resolving that key later costs nothing.
+        ///
+        /// For keys handed out from somewhere other than a walk of the tree, such as a saved
+        /// viewpoint's records, which are otherwise resolved by indexing the whole federation.
+        /// </summary>
+        internal void Remember(ElementKey key, ModelItem item)
+        {
+            if (key.IsEmpty) return;
+
+            // The document's own item, never the one handed in: a copy from a captured viewpoint
+            // passes for the element and Navisworks refuses it later, in the middle of an apply.
+            var own = Own(item);
+            if (own == null) return;
+
+            _found[key.ToString()] = own;
+        }
+
+        /// <summary>
+        /// Whether the host treats this item as part of the open document.
+        ///
+        /// A viewpoint captured from the screen can hand back copies of items that belong to no
+        /// document. Holding one against its key made every later use of that key fail with
+        /// "only valid for ModelItem in a document", including layers made by hand that named the
+        /// same element. Asking the document for the item's path is the cheapest test the API
+        /// offers, and it refuses exactly those items.
+        /// </summary>
+        internal bool InDocument(ModelItem item) => Own(item) != null;
+
+        /// <summary>Hold an item already known to be the document's own, without looking it up again.</summary>
+        /// <param name="key">Its key.</param>
+        /// <param name="item">The document's own item.</param>
+        internal void RememberOwn(ElementKey key, ModelItem item)
+        {
+            if (key.IsEmpty || item == null) return;
+            _found[key.ToString()] = item;
+        }
+
+        /// <summary>
+        /// The document's own item at the place this one names, or null when the document has none.
+        ///
+        /// CreatePathId gives the path from the model root to an item, and ResolvePathId gives
+        /// back "the saved item referenced by" that path. Going there and back turns a copy, such
+        /// as one a captured viewpoint hands out, into the element in the document. Asking for the
+        /// path alone was not enough: it answers for some copies too, and the copy then failed
+        /// with "only valid for ModelItem in a document" when a layer was applied.
+        /// </summary>
+        /// <param name="item">An item, the document's or a copy.</param>
+        internal ModelItem? Own(ModelItem item) => Own(item, out _);
+
+        /// <summary>The document's own item, and the index of the model it is in.</summary>
+        /// <param name="item">An item, the document's or a copy.</param>
+        /// <param name="modelIndex">ModelItemPathId.ModelIndex, or -1 when there is no own item.</param>
+        internal ModelItem? Own(ModelItem item, out int modelIndex)
+        {
+            modelIndex = -1;
+            if (item == null) return null;
+
+            try
+            {
+                var id = Document.Models.CreatePathId(item);
+                if (id == null || string.IsNullOrEmpty(id.PathId)) return null;
+
+                var own = Document.Models.ResolvePathId(id);
+                if (own != null) modelIndex = id.ModelIndex;
+
+                return own;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Wrap an item whose model index is already known, from its path id. Finding the model
+        /// otherwise walks up the item's ancestors, which for tens of thousands of scanned records
+        /// was a large part of the scan.
+        /// </summary>
+        /// <param name="item">The document's own item.</param>
+        /// <param name="modelIndex">Its ModelItemPathId.ModelIndex, or -1 to find the model the long way.</param>
+        internal IModelItem? WrapAt(ModelItem item, int modelIndex)
+        {
+            if (item == null) return null;
+
+            NavModelSource? source = null;
+
+            if (modelIndex >= 0)
+            {
+                try
+                {
+                    source = Same(Document.Models[modelIndex]);
+                }
+                catch (Exception)
+                {
+                    source = null;
+                }
+            }
+
+            source ??= ModelFor(item);
+
+            return source == null ? null : new NavModelItem(this, item, source);
+        }
+
+                private NavModelSource? ModelFor(ModelItem item)
+        {
+            var found = Match(item);
+            if (found != null) return found;
 
             // A model that appeared without the generation being bumped. Rescanning here rather
             // than dropping the item, since losing elements silently is the worse failure.
             Rescan();
 
+            return Match(item);
+        }
+
+        /// <summary>
+        /// The loaded model an item belongs to.
+        ///
+        /// The item's own Model is tried first, compared by value as well as by reference: the
+        /// host can hand back a new managed wrapper for the same native model. Items that come from
+        /// somewhere other than a walk of the tree - a saved viewpoint's hidden items and material
+        /// overrides - may carry no Model of their own, so the item's ancestors are walked up to
+        /// the root that has one, or that is a model's root item.
+        /// </summary>
+        private NavModelSource? Match(ModelItem item)
+        {
+            var direct = Same(item.Model);
+            if (direct != null) return direct;
+
+            try
+            {
+                foreach (ModelItem above in item.Ancestors)
+                {
+                    var byModel = Same(above.Model);
+                    if (byModel != null) return byModel;
+
+                    foreach (var pair in ModelRoots())
+                        if (pair.Value.Equals(above)) return pair.Key;
+                }
+            }
+            catch (Exception)
+            {
+                // An item the host will not walk up from. Null, and the caller counts it.
+            }
+
+            return null;
+        }
+
+        /// <summary>Each loaded model's root item, read once per model list.</summary>
+        private List<KeyValuePair<NavModelSource, ModelItem>> ModelRoots()
+        {
+            if (_roots != null && _rootsFor == _models.Count) return _roots;
+
+            var roots = new List<KeyValuePair<NavModelSource, ModelItem>>();
+
             foreach (var source in _models)
-                if (ReferenceEquals(source.Model, model)) return source;
+            {
+                try
+                {
+                    var root = source.Model.RootItem;
+                    if (root != null) roots.Add(new KeyValuePair<NavModelSource, ModelItem>(source, root));
+                }
+                catch (Exception)
+                {
+                    // A model the host will not give a root for is matched by its Model only.
+                }
+            }
+
+            _roots = roots;
+            _rootsFor = _models.Count;
+            return roots;
+        }
+
+        private NavModelSource? Same(Model? model)
+        {
+            if (model == null) return null;
+
+            foreach (var source in _models)
+                if (ReferenceEquals(source.Model, model) || source.Model.Equals(model)) return source;
 
             return null;
         }
 
         private void Rescan()
         {
+            _roots = null;
             _models.Clear();
 
             foreach (Model model in Document.Models)
@@ -1073,10 +1396,23 @@ namespace CamelWorks.Nav
         /// A no-op below the threshold, once the index exists, and once somebody has declined the
         /// walk — so the small callers it was written for are unaffected.
         /// </summary>
-        /// <param name="keys">How many keys are about to be resolved.</param>
-        internal void IndexForBulk(int keys)
+        /// <param name="keys">The keys about to be resolved.</param>
+        internal void IndexForBulk(IReadOnlyCollection<ElementKey> keys)
         {
-            if (keys < BulkResolveThreshold) return;
+            if (keys.Count < BulkResolveThreshold || _indexed) return;
+
+            // Keys already held cost nothing to resolve: a scan remembers every item it read, so a
+            // layer made from it names items this document already has in hand. Only the keys
+            // still to be looked up count towards whether the walk is worth it.
+            var unknown = 0;
+
+            foreach (var key in keys)
+            {
+                if (key.IsEmpty || _found.ContainsKey(key.ToString())) continue;
+                if (++unknown >= BulkResolveThreshold) break;
+            }
+
+            if (unknown < BulkResolveThreshold) return;
 
             EnsureIndexed();
         }
@@ -1087,6 +1423,10 @@ namespace CamelWorks.Nav
             // board one key at a time against an unindexed tree is the difference between a board
             // that opens and one that does not.
             if (_indexed) return;
+
+            // A caller that holds its own elements has said not to. Keys it cannot find directly
+            // are skipped rather than paid for with a walk of the federation.
+            if (_noIndex > 0) return;
 
             // Stop means stop.
             //

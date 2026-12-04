@@ -253,12 +253,11 @@ public static class InstallerEngine
             progress(85, "Removing previous version…");
             EvacuateSelfFromBundle();
 
-            foreach (var bundle in Bundles)
+            // Only the bundles this payload replaces. A payload built without the companions, as a
+            // local build is by default, must leave the installed Dyncamelo and IFC exporter alone.
+            foreach (var source in write)
             {
-                if (!keep.Contains(bundle, StringComparer.OrdinalIgnoreCase))
-                {
-                    DeleteBundleDir(BundleDirFor(bundle));
-                }
+                DeleteBundleDir(BundleDirFor(Path.GetFileName(source)));
             }
 
             progress(90, "Moving files into place…");

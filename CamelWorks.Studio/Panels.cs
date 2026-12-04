@@ -77,8 +77,8 @@ namespace CamelWorks.Studio
             Page("app-issue-register", "Issue Manager · Issues", 780, Issues),
             Page("app-audit", "Model Audit · Health", 780, Federation),
             Page("app-data", "Data Manager · Properties", 780, Data),
-            Page("app-scenes-appearance", "Scene Kit · Appearance", 780, Appearance),
-            Page("app-scenes-viewpoints", "Scene Kit · Viewpoints", 780, Scenes),
+            Page("app-scenes-appearance", "View Manager · Appearance", 780, Appearance),
+            Page("app-scenes-viewpoints", "View Manager · Viewpoints", 780, Scenes),
             Page("app-automate-jobs", "Automate · Jobs", 780, Deliver),
 
             // The one page here that is the shipping screen rather than a drawing of it. Every
@@ -1766,28 +1766,35 @@ namespace CamelWorks.Studio
 
         private static UIElement Scenes()
         {
-            var setup = Ui.Stack(
-                Bench.Group("Rename",
-                    Ui.Field("Pattern", Ui.Text("{folder} {n:00} {name}", null, 180)),
-                    Ui.Field("Start numbering at", Ui.Text("1", null, 60)),
-                    Ui.Runner("Rename them", Ui.Stack(), _ => { }, primary: false)),
-                Bench.Group("Render to images",
-                    Ui.PathField("Into folder", Ui.Text(string.Empty, null, 180), PathKind.Folder),
-                    Ui.Runner("Render them", Ui.Stack(), _ => { }, primary: false)));
+            // To the approved board: viewpoints under their folders with a tick each, what can be
+            // done to the ticked ones or made new, and the bar that says what the run acts on.
+            var views = Ui.Stack(
+                Ui.Across(Ui.Eyebrow("Viewpoints"), Ui.Pill("3 of 6 ticked")),
+                Ui.Eyebrow("Design Switch"),
+                Ui.Check("Main Overview", true, null),
+                Ui.Check("Main Overview E3D", true, null),
+                Ui.Check("Civil Design CD", false, null),
+                Ui.Eyebrow("GA - Plan Views"),
+                Ui.Check("Plan View +00.00m", true, null),
+                Ui.Check("Plan View +06.40m", false, null),
+                Ui.Small("Selecting one viewpoint applies it. Ticking several does not move the camera."));
 
-            var stage = Ui.Stack(
-                Ui.Across(Ui.Pill("218 viewpoints"), Ui.Pill("6 folders")),
-                Ui.Table(ViewRows(), ("Viewpoint", 240), ("Folder", 140), ("Camera", 0)));
+            var actions = Ui.Stack(
+                Ui.Eyebrow("Change ticked viewpoints"),
+                Ui.Line("Rename", 1, true),
+                Ui.Field("Name them", Ui.Text("{n} {name}", null, 200),
+                         "{n} is the number; {name} is the existing name."),
+                Ui.Line("Move to folder"),
+                Ui.Line("Render to images"),
+                Ui.Line("Copy appearance"),
+                Ui.Line("Delete"),
+                Ui.Eyebrow("Create viewpoints"),
+                Ui.Line("Save current view"),
+                Ui.Line("One per element"),
+                Ui.Line("One per clash issue"));
 
             return Deck("scenes", "viewpoints",
-                Bench.Surface(setup, Ui.Runner("Save this view", Ui.Stack(), _ => { }), stage));
-        }
-
-        private static IEnumerable<TableRow> ViewRows()
-        {
-            yield return new TableRow(null, "Viewpoint", "Clash review", "12.4, 8.1, 15.7");
-            yield return new TableRow(null, "Viewpoint (2)", "Clash review", "10.0, 3.5, 15.7");
-            yield return new TableRow(null, "L04 riser", "Week 32", "9.2, 4.4, 16.0");
+                Bench.Surface(views, Ui.Across(Ui.Pill("Acts on 3 of 6")), actions));
         }
 
         // -----------------------------------------------------------------------------------
@@ -1807,7 +1814,6 @@ namespace CamelWorks.Studio
 
             var stage = Ui.Stack(
                 Ui.Table(JobRows(), ("Job", 170), ("Size", 90), ("What it does", 0)),
-                Ui.Danger("Delete", () => { }),
                 Ui.Small("A job runs on the model that is open now, using whatever is selected now."),
                 Ui.Rule(),
                 Ui.Eyebrow("What has run"),
@@ -1871,32 +1877,36 @@ namespace CamelWorks.Studio
 
         private static UIElement Appearance()
         {
-            var setup = Ui.Stack(
-                Bench.Group("Add a layer",
-                    Ui.Field("Name", Ui.Text(string.Empty, "Level 04 only", null, 160)),
-                    Ui.Field("Covers", Ui.Choice(new[] { "The selection", "A saved set", "A search" },
-                                                 "The selection", null)),
-                    Ui.Field("Visibility", Ui.Choice(new[] { "Leave it", "Hide it", "Show it" },
-                                                     "Leave it", null)),
-                    Ui.Field("Colour (#rrggbb)", Ui.Text(string.Empty, "#c8102e", null, 110)),
-                    Ui.Field("Transparency (0-1)", Ui.Text(string.Empty, "0.85", null, 90)),
-                    Ui.Across(Ui.Button("Add layer", () => { }))));
+            // To the approved board: viewpoints in their folders, then the layers of the one
+            // selected, the ways in above the list and the bar that applies them.
+            var views = Ui.Stack(
+                Ui.Line("Default 3D view", 1, true),
+                Ui.Small("default view  -  2 layers"),
+                Ui.Eyebrow("Coordination"),
+                Ui.Line("L3 - coordination"),
+                Ui.Small("open in Navisworks  -  3 layers"),
+                Ui.Line("Clash review, 28 Nov"),
+                Ui.Small("saved viewpoint  -  2 layers"));
 
-            var stage = Ui.Stack(
-                Ui.Eyebrow("Top of the list wins"),
-                Layer("Clashing elements", "Red, opaque", Color.FromRgb(0xC8, 0x10, 0x2E)),
-                Layer("Level 04 only", "Everything else 85% transparent", Color.FromRgb(0x9A, 0xA3, 0xAD)),
-                Layer("Temporary works", "Hidden", Color.FromRgb(0xB4, 0xBC, 0xC5)),
-                Ui.Across(
-                    Ui.Button("Save the stack", () => { }),
-                    Ui.Runner("Put the model back", Ui.Stack(), _ => { }, primary: false)),
+            var layers = Ui.Stack(
+                Ui.Eyebrow("Layers in L3 - coordination"),
+                Ui.Across(Ui.Primary("Add layer", () => { }),
+                          Ui.Button("Scan this viewpoint", () => { }),
+                          Ui.Button("Copy from another viewpoint", () => { }),
+                          Ui.Button("Import", () => { })),
                 Ui.Rule(),
-                Ui.Eyebrow("What else is going on"),
-                Ui.Small("Everything hidden or overridden that no layer above accounts for."),
-                Ui.Runner("Scan the model", Ui.Stack(), _ => { }, primary: false));
+                Layer("Clashing elements", "#C8102E, 40% transparent", Color.FromRgb(0xC8, 0x10, 0x2E)),
+                Layer("Level 04 only", "85% transparent", Color.FromRgb(0x9A, 0xA3, 0xAD)),
+                Layer("Temporary works", "Hidden", Color.FromRgb(0xB4, 0xBC, 0xC5)),
+                Ui.Small("Later layers take precedence. Groups do not affect order."));
 
             return Deck("scenes", "appearance",
-                Bench.Surface(setup, Ui.Runner("Apply the stack", Ui.Stack(), _ => { }), stage));
+                Bench.Split(null,
+                    Bench.Pane("Viewpoints", null, views, null),
+                    Bench.Pane("Layers", null, layers, null),
+                    Ui.Foot(Ui.Primary("Apply to the model", () => { }),
+                            Ui.Button("Explain result", () => { })),
+                    320));
         }
 
         private static UIElement Layer(string name, string what, Color paint)
