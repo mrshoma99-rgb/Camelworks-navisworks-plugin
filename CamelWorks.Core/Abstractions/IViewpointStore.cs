@@ -55,7 +55,8 @@ namespace CamelWorks.Core.Abstractions
         /// What it records, or null when the viewpoint is not there or the host would not report
         /// it, with <see cref="LastProblem"/> saying which.
         /// </returns>
-        OriginReport? ReadOrigins(string viewId, Func<int, bool>? step = null);
+        /// <param name="say">Called with what the read is doing now, for the progress line.</param>
+        OriginReport? ReadOrigins(string viewId, Func<int, bool>? step = null, Action<string>? say = null);
 
         /// <summary>
         /// What is hidden and overridden on screen now, read without walking the tree.
@@ -71,7 +72,8 @@ namespace CamelWorks.Core.Abstractions
         /// by default.
         /// </param>
         /// <returns>What is on screen, or null when the host would not report it.</returns>
-        OriginReport? ReadOnScreen(Func<int, bool>? step = null, bool shownColours = false);
+        /// <param name="say">Called with what the read is doing now, for the progress line.</param>
+        OriginReport? ReadOnScreen(Func<int, bool>? step = null, bool shownColours = false, Action<string>? say = null);
 
         /// <summary>Rename a saved viewpoint.</summary>
         bool Rename(string viewId, string newName);

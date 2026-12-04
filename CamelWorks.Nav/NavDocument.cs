@@ -1123,6 +1123,15 @@ namespace CamelWorks.Nav
         /// </summary>
         internal bool InDocument(ModelItem item) => Own(item) != null;
 
+        /// <summary>Hold an item already known to be the document's own, without looking it up again.</summary>
+        /// <param name="key">Its key.</param>
+        /// <param name="item">The document's own item.</param>
+        internal void RememberOwn(ElementKey key, ModelItem item)
+        {
+            if (key.IsEmpty || item == null) return;
+            _found[key.ToString()] = item;
+        }
+
         /// <summary>
         /// The document's own item at the place this one names, or null when the document has none.
         ///
@@ -1133,8 +1142,14 @@ namespace CamelWorks.Nav
         /// with "only valid for ModelItem in a document" when a layer was applied.
         /// </summary>
         /// <param name="item">An item, the document's or a copy.</param>
-        internal ModelItem? Own(ModelItem item)
+        internal ModelItem? Own(ModelItem item) => Own(item, out _);
+
+        /// <summary>The document's own item, and the index of the model it is in.</summary>
+        /// <param name="item">An item, the document's or a copy.</param>
+        /// <param name="modelIndex">ModelItemPathId.ModelIndex, or -1 when there is no own item.</param>
+        internal ModelItem? Own(ModelItem item, out int modelIndex)
         {
+            modelIndex = -1;
             if (item == null) return null;
 
             try
@@ -1142,12 +1157,45 @@ namespace CamelWorks.Nav
                 var id = Document.Models.CreatePathId(item);
                 if (id == null || string.IsNullOrEmpty(id.PathId)) return null;
 
-                return Document.Models.ResolvePathId(id);
+                var own = Document.Models.ResolvePathId(id);
+                if (own != null) modelIndex = id.ModelIndex;
+
+                return own;
             }
             catch (Exception)
             {
                 return null;
             }
+        }
+
+        /// <summary>
+        /// Wrap an item whose model index is already known, from its path id. Finding the model
+        /// otherwise walks up the item's ancestors, which for tens of thousands of scanned records
+        /// was a large part of the scan.
+        /// </summary>
+        /// <param name="item">The document's own item.</param>
+        /// <param name="modelIndex">Its ModelItemPathId.ModelIndex, or -1 to find the model the long way.</param>
+        internal IModelItem? WrapAt(ModelItem item, int modelIndex)
+        {
+            if (item == null) return null;
+
+            NavModelSource? source = null;
+
+            if (modelIndex >= 0)
+            {
+                try
+                {
+                    source = Same(Document.Models[modelIndex]);
+                }
+                catch (Exception)
+                {
+                    source = null;
+                }
+            }
+
+            source ??= ModelFor(item);
+
+            return source == null ? null : new NavModelItem(this, item, source);
         }
 
                 private NavModelSource? ModelFor(ModelItem item)

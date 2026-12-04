@@ -256,8 +256,13 @@ namespace CamelWorks.Nav
         /// </summary>
         /// <param name="viewId">Which viewpoint.</param>
         /// <param name="step">Called with the records read so far; false stops the read.</param>
-        public OriginReport? ReadOrigins(string viewId, Func<int, bool>? step = null)
+        /// <param name="say">Called with what the read is doing now, for the progress line.</param>
+        public OriginReport? ReadOrigins(string viewId, Func<int, bool>? step = null, Action<string>? say = null)
         {
+            _say = say;
+            _clock.Restart();
+            Say("Finding the viewpoint...");
+
             var found = Find(viewId);
 
             if (found == null)
@@ -270,8 +275,12 @@ namespace CamelWorks.Nav
         }
 
         /// <inheritdoc />
-        public OriginReport? ReadOnScreen(Func<int, bool>? step = null, bool shownColours = false)
+        public OriginReport? ReadOnScreen(Func<int, bool>? step = null, bool shownColours = false, Action<string>? say = null)
         {
+            _say = say;
+            _clock.Restart();
+            Say("Capturing the view...");
+
             SavedViewpoint? captured;
 
             try
@@ -322,6 +331,7 @@ namespace CamelWorks.Nav
                     return null;
                 }
 
+                Say("Captured and copied.");
                 return Read(added, "the current view", step, shownColours, captured);
             }
             catch (Exception e)
@@ -344,6 +354,9 @@ namespace CamelWorks.Nav
         private OriginReport? Read(SavedViewpoint found, string what, Func<int, bool>? step, bool screen = false,
                                    params SavedViewpoint?[] others)
         {
+            var captureTime = _clock.Elapsed;
+            _depths.Clear();
+            _ownTicks = _wrapTicks = _depthTicks = 0;
             var origins = new List<ScannedOrigin>();
             var node = 0;
             var lost = 0;
@@ -360,13 +373,22 @@ namespace CamelWorks.Nav
             {
                 var hidden = found.GetVisibilityOverrides();
 
+                Say("Asking for the hidden items...");
+
                 if (hidden != null)
+                {
+                    var total = hidden.Hidden.Count;
+
                     foreach (ModelItem item in hidden.Hidden)
                     {
                         if (step != null && !step(read++)) { stopped = true; break; }
                         hiddenRecords++;
+                        if (hiddenRecords % 250 == 0) Say("Reading hidden items: " + hiddenRecords + " of " + total + ".");
                         if (!Add(origins, ref node, item, true, null, null)) lost++;
                     }
+                }
+
+                Say("Read " + hiddenRecords + " hidden items.");
             }
             catch (Exception e)
             {
@@ -377,6 +399,9 @@ namespace CamelWorks.Nav
             // hidden items, then the others the caller has (the document's copy, the raw capture of
             // the screen). Navisworks has been seen to say a viewpoint holds colour overrides and
             // return an empty list from one of them; what each one returned is reported.
+            var hiddenTime = _clock.Elapsed;
+            Say("Asking for the colours...");
+
             var askedOf = new List<string>();
             AppearanceOverrides? appearance = null;
             var suppliedBy = -1;
@@ -423,6 +448,8 @@ namespace CamelWorks.Nav
                         if (step != null && !step(read++)) { stopped = true; break; }
 
                         colourRecords++;
+                        if (colourRecords % 250 == 0)
+                            Say("Reading colour records: " + colourRecords + " of " + appearance.MaterialOverrides.Count + ".");
 
                         if (over == null || over.Item == null || (over.Color == null && over.Transparency == null))
                         {
@@ -436,7 +463,9 @@ namespace CamelWorks.Nav
                         // An item from outside the document waits for the one pass below. Looking
                         // each up on its own was a search of the model per record, and a view
                         // colouring a few thousand items took minutes.
-                        var own = _document.Own(over.Item);
+                        var started = _clock.ElapsedTicks;
+                        var own = _document.Own(over.Item, out var modelIndex);
+                        _ownTicks += _clock.ElapsedTicks - started;
 
                         if (own == null)
                         {
@@ -447,7 +476,7 @@ namespace CamelWorks.Nav
                         }
 
                         direct++;
-                        if (!Add(origins, ref node, own, false, colour, over.Transparency)) lost++;
+                        if (!Add(origins, ref node, own, false, colour, over.Transparency, owned: true, modelIndex: modelIndex)) lost++;
                     }
             }
             catch (Exception e)
@@ -459,6 +488,7 @@ namespace CamelWorks.Nav
 
             if (pending.Count > 0 && !stopped)
             {
+                Say("Finding " + pending.Count + " coloured items by GUID in one pass of the model...");
                 var wanted = new Dictionary<Guid, ModelItem?>();
                 foreach (var p in pending) wanted[p.Guid] = null;
 
@@ -483,7 +513,7 @@ namespace CamelWorks.Nav
                 foreach (var p in pending)
                 {
                     if (wanted.TryGetValue(p.Guid, out var own) && own != null
-                        && Add(origins, ref node, own, false, p.Colour, p.Transparency))
+                        && Add(origins, ref node, own, false, p.Colour, p.Transparency, owned: true))
                         byGuid++;
                     else
                         lost++;
@@ -538,6 +568,12 @@ namespace CamelWorks.Nav
 
             // Where the colours came from and what they cost, whenever that was noticeable or
             // anything had to be looked up: the numbers to go on if a scan is slow.
+            notes.Add("Time taken: " + Seconds(captureTime) + " to capture, " + Seconds(hiddenTime - captureTime)
+                      + " for " + hiddenRecords.ToString(n) + " hidden items, " + Seconds(colourTime - hiddenTime)
+                      + " for " + colourRecords.ToString(n) + " colour records. Of that, "
+                      + Seconds(Ticks(_ownTicks)) + " finding the document's items, " + Seconds(Ticks(_wrapTicks))
+                      + " keying them, " + Seconds(Ticks(_depthTicks)) + " measuring depth.");
+
             if (colourRecords > 0 && (pending.Count > 0 || colourTime.TotalSeconds >= 5))
                 notes.Add("Colours came from form " + (suppliedBy + 1).ToString(n) + " of the viewpoint ("
                           + string.Join(", ", askedOf) + " entries returned); " + direct.ToString(n)
@@ -627,6 +663,23 @@ namespace CamelWorks.Nav
             return Math.Abs(a.R - b.R) < near && Math.Abs(a.G - b.G) < near && Math.Abs(a.B - b.B) < near;
         }
 
+        private readonly System.Diagnostics.Stopwatch _clock = new System.Diagnostics.Stopwatch();
+        private readonly Dictionary<ModelItem, int> _depths = new Dictionary<ModelItem, int>();
+        private long _ownTicks;
+        private long _wrapTicks;
+        private long _depthTicks;
+        private Action<string>? _say;
+
+        /// <summary>Tell the progress line what the read is doing, with the time so far.</summary>
+        private void Say(string what) =>
+            _say?.Invoke(what + " (" + Seconds(_clock.Elapsed) + ")");
+
+        private static TimeSpan Ticks(long stopwatchTicks) =>
+            TimeSpan.FromSeconds(stopwatchTicks / (double)System.Diagnostics.Stopwatch.Frequency);
+
+        private static string Seconds(TimeSpan span) =>
+            span.TotalSeconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s";
+
         private static Guid SafeGuid(ModelItem item)
         {
             try { return item.InstanceGuid; }
@@ -641,13 +694,18 @@ namespace CamelWorks.Nav
 
         /// <summary>One of a viewpoint's records, as an origin at the node it names.</summary>
         private bool Add(List<ScannedOrigin> origins, ref int node, ModelItem item,
-                         bool hidden, Colour? colour, double? transparency)
+                         bool hidden, Colour? colour, double? transparency, bool owned = false,
+                         int modelIndex = -1)
         {
             // An item outside the document - the raw capture of the screen hands those out - is
             // looked up again by its key, which for an element with a GUID is a native search. One
             // that cannot be found is counted with the lost, rather than turned into a layer that
             // Navisworks will refuse. No index is built for it: that is a walk of the federation.
-            var mine = _document.Own(item);
+            // A caller that already holds the document's own item says so, so it is not looked up
+            // a second time: one look-up per record is the cost of a scan.
+            var looked = _clock.ElapsedTicks;
+            var mine = owned ? item : _document.Own(item, out modelIndex);
+            _ownTicks += _clock.ElapsedTicks - looked;
 
             if (mine != null)
             {
@@ -673,38 +731,53 @@ namespace CamelWorks.Nav
                 item = own;
             }
 
-            if (!(_document.Wrap(item) is IModelItem ours)) return false;
+            var wrapping = _clock.ElapsedTicks;
+            var wrapped = _document.WrapAt(item, modelIndex);
+            _wrapTicks += _clock.ElapsedTicks - wrapping;
+
+            if (!(wrapped is IModelItem ours)) return false;
 
             // Remembered, so a layer made from this record finds its items again without an
             // index of the federation. Turning such a layer off re-applies the stack, and that
             // resolves every key the layer names.
-            _document.Remember(ours.Key, item);
+            _document.RememberOwn(ours.Key, item);
 
             // One per record, not a count of the elements under it. Counting meant walking the
             // subtree of every record, and a viewpoint that hides four thousand items one by one
             // made that four thousand walks with nothing on screen to say so.
+            var measuring = _clock.ElapsedTicks;
+            var depth = Depth(item);
+            _depthTicks += _clock.ElapsedTicks - measuring;
+
             origins.Add(new ScannedOrigin(ours, new AppearanceOrigin(
-                node++, Depth(item), 1, hidden, colour, transparency, isRead: true)));
+                node++, depth, 1, hidden, colour, transparency, isRead: true)));
 
             return true;
         }
 
         /// <summary>How deep a node is, a model root being zero.</summary>
-        private static int Depth(ModelItem item)
+        private int Depth(ModelItem item)
         {
-            var depth = 0;
-
+            // Siblings share a parent, and a viewpoint that colours fifty thousand items colours
+            // them in a few hundred places. Each parent's depth is worked out once and kept, so
+            // a record costs one step up instead of a walk to the root. Items are dictionary keys
+            // by NativeHandle.Equals and GetHashCode, which compare the native object.
             try
             {
-                foreach (var _ in item.Ancestors) depth++;
+                if (_depths.TryGetValue(item, out var known)) return known;
+
+                var parent = item.Parent;
+                var depth = parent == null ? 0 : Depth(parent) + 1;
+
+                _depths[item] = depth;
+                return depth;
             }
             catch (Exception)
             {
                 // A node the host will not walk up. Zero reads as a model root, which puts it at
                 // the bottom of the order rather than losing the row.
+                return 0;
             }
-
-            return depth;
         }
 
         /// <inheritdoc />

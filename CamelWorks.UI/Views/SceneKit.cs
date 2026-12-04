@@ -2511,8 +2511,8 @@ namespace CamelWorks.UI.Views
 
                         var read = onScreen
                             ? session.Viewpoints.ReadOnScreen(seen => job.Step(seen, colours ? "elements checked" : "records read"),
-                                                              colours)
-                            : session.Viewpoints.ReadOrigins(_at!, seen => job.Step(seen, "records read"));
+                                                              colours, job.Say)
+                            : session.Viewpoints.ReadOrigins(_at!, seen => job.Step(seen, "records read"), job.Say);
 
                         if (read == null)
                         {
