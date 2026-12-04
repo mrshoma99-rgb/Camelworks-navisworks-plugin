@@ -300,6 +300,16 @@ if (-not $NoInstall) {
 
     # Navisworks keeps the plug-in's files open while it runs, so the old version cannot be
     # replaced until it is closed.
+    $takesReloads = $years | Where-Object {
+        Test-Path (Join-Path $env:APPDATA "Autodesk\ApplicationPlugins\CamelWorks.bundle\$_\DevReload.on")
+    }
+
+    if ((Get-Process -Name Roamer -ErrorAction SilentlyContinue) -and $takesReloads) {
+        Write-Host "Navisworks is open, and the CamelWorks installed in it takes developer builds." -ForegroundColor Yellow
+        Write-Host "To try a change without closing it, press Ctrl+C and run tools\dev-reload.ps1 instead."
+        Write-Host "Install anyway only when the ribbon itself has changed."
+    }
+
     while (Get-Process -Name Roamer -ErrorAction SilentlyContinue) {
         Write-Host "Navisworks is running. Close it, then press Enter (or Ctrl+C to stop)." -ForegroundColor Yellow
         [void](Read-Host)
