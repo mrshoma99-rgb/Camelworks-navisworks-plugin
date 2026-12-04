@@ -471,7 +471,8 @@ namespace CamelWorks.Nav
 
             if (colourRecords == 0 && fromGeometry == 0 && SafeHasColours(found))
                 notes.Add("Navisworks says " + what + " holds colour overrides, but its list of them came back empty "
-                          + "(entries returned, by each form of the viewpoint asked: " + string.Join(", ", askedOf) + ").");
+                          + "(entries returned, by each form of the viewpoint asked: " + string.Join(", ", askedOf) + ")."
+                          + (screen ? " No visible element on screen shows a colour or transparency other than the model's own either." : string.Empty));
 
             if (refused != null)
                 notes.Add("Navisworks refused part of the read (" + refused + ").");

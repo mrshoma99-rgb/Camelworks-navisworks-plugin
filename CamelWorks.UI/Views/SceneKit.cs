@@ -2489,7 +2489,12 @@ namespace CamelWorks.UI.Views
                 // A Runner, not a plain button: it carries the progress bar, the running count and
                 // the Stop. A walk of the whole model with no way out is the freeze this page
                 // exists to prevent.
-                var run = Ui.Runner("Scan", progress, job =>
+                // The scan itself, with or without reading colours off the screen. Without is the
+                // record only, and quick; with checks every visible element, and is offered only
+                // when the record came back holding no colours.
+                Action<Job, bool>? scan = null;
+
+                scan = (job, colours) =>
                 {
                     report = null;
                     groups = null;
@@ -2502,8 +2507,11 @@ namespace CamelWorks.UI.Views
                     {
                         job.Say(onScreen ? "Reading what is on screen..." : "Reading what the viewpoint saved...");
 
+                        if (colours) job.Say("Reading the colours each element shows on screen...");
+
                         var read = onScreen
-                            ? session.Viewpoints.ReadOnScreen(seen => job.Step(seen, "records read"))
+                            ? session.Viewpoints.ReadOnScreen(seen => job.Step(seen, colours ? "elements checked" : "records read"),
+                                                              colours)
                             : session.Viewpoints.ReadOrigins(_at!, seen => job.Step(seen, "records read"));
 
                         if (read == null)
@@ -2528,7 +2536,21 @@ namespace CamelWorks.UI.Views
                     groups = Grouped(report.Origins);
                     for (var j = 0; j < groups.Count; j++) ticked.Add(j);
                     DrawFound();
-                });
+
+                    // Navisworks keeps a viewpoint's colours in its record but has been seen to hand
+                    // back an empty list. What the screen shows is the other place they can be read.
+                    var anyColour = report.Origins.Any(o => o.Origin.Colour != null || o.Origin.Transparency != null);
+
+                    if (onScreen && !colours && !anyColour)
+                        progress.Children.Add(Ui.Info(
+                            "No colours or transparency came back with this view's record. They can be read from "
+                            + "what each element shows on screen instead; that checks every visible element and "
+                            + "can take a few minutes on a large model.",
+                            "Read colours from the screen",
+                            () => Ui.Run(progress, colourJob => scan!(colourJob, true))));
+                };
+
+                var run = Ui.Runner("Scan", progress, job => scan(job, false));
 
                 DrawFound();
 
