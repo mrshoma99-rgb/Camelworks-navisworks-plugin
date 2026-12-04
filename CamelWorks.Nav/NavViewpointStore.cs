@@ -379,17 +379,24 @@ namespace CamelWorks.Nav
             // return an empty list from one of them; what each one returned is reported.
             var askedOf = new List<string>();
             AppearanceOverrides? appearance = null;
+            var suppliedBy = -1;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
 
-            if (!stopped)
+            var sources = new List<SavedViewpoint> { found };
+            foreach (var other in others) if (other != null) sources.Add(other);
+
+            // Twice, when Navisworks says there are colours and every form came back empty: a scan
+            // repeated straight after such a read has returned them, so the first request alone is
+            // not an answer.
+            for (var attempt = 0; attempt < 2 && appearance == null && !stopped; attempt++)
             {
-                var sources = new List<SavedViewpoint> { found };
-                foreach (var other in others) if (other != null) sources.Add(other);
+                if (attempt == 1 && !SafeHasColours(found)) break;
 
-                foreach (var source in sources)
+                for (var i = 0; i < sources.Count && appearance == null; i++)
                 {
                     try
                     {
-                        var got = source.GetAppearanceOverrides();
+                        var got = sources[i].GetAppearanceOverrides();
                         var count = got?.MaterialOverrides?.Count ?? 0;
 
                         askedOf.Add(count.ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -397,7 +404,7 @@ namespace CamelWorks.Nav
                         if (count > 0)
                         {
                             appearance = got;
-                            break;
+                            suppliedBy = i;
                         }
                     }
                     catch (Exception e)
@@ -406,6 +413,12 @@ namespace CamelWorks.Nav
                     }
                 }
             }
+
+            var askedFor = clock.Elapsed;
+
+            // Records naming items outside the document, waiting to be found by GUID in one pass.
+            var direct = 0;
+            var pending = new List<(Guid Guid, Colour? Colour, double? Transparency)>();
 
             try
             {
@@ -425,6 +438,18 @@ namespace CamelWorks.Nav
                         // A transparency-only override has no colour.
                         var colour = over.Color == null ? (Colour?)null : NavValues.ToColour(over.Color);
 
+                        // An item from outside the document waits for the one pass below. Looking
+                        // each up on its own was a search of the model per record, and a view
+                        // colouring a few thousand items took minutes.
+                        if (!_document.InDocument(over.Item))
+                        {
+                            var guid = SafeGuid(over.Item);
+                            if (guid == Guid.Empty) lost++;
+                            else pending.Add((guid, colour, over.Transparency));
+                            continue;
+                        }
+
+                        direct++;
                         if (!Add(origins, ref node, over.Item, false, colour, over.Transparency)) lost++;
                     }
             }
@@ -432,6 +457,43 @@ namespace CamelWorks.Nav
             {
                 refused = (refused == null ? string.Empty : refused + "; ") + "colours: " + e.Message;
             }
+
+            var byGuid = 0;
+
+            if (pending.Count > 0 && !stopped)
+            {
+                var wanted = new Dictionary<Guid, ModelItem?>();
+                foreach (var p in pending) wanted[p.Guid] = null;
+
+                var left = wanted.Count;
+
+                try
+                {
+                    foreach (ModelItem item in Host.Models.RootItemDescendantsAndSelf)
+                    {
+                        var g = item.InstanceGuid;
+                        if (g == Guid.Empty || !wanted.TryGetValue(g, out var already) || already != null) continue;
+
+                        wanted[g] = item;
+                        if (--left == 0) break;
+                    }
+                }
+                catch (Exception e)
+                {
+                    refused = (refused == null ? string.Empty : refused + "; ") + "finding coloured items: " + e.Message;
+                }
+
+                foreach (var p in pending)
+                {
+                    if (wanted.TryGetValue(p.Guid, out var own) && own != null
+                        && Add(origins, ref node, own, false, p.Colour, p.Transparency))
+                        byGuid++;
+                    else
+                        lost++;
+                }
+            }
+
+            var colourTime = clock.Elapsed;
 
             // A viewpoint can hold colours that GetAppearanceOverrides does not return: Navisworks
             // says it has them and hands back an empty list. What is on screen can still be read,
@@ -476,6 +538,15 @@ namespace CamelWorks.Nav
 
             if (refused != null)
                 notes.Add("Navisworks refused part of the read (" + refused + ").");
+
+            // Where the colours came from and what they cost, whenever that was noticeable or
+            // anything had to be looked up: the numbers to go on if a scan is slow.
+            if (colourRecords > 0 && (pending.Count > 0 || colourTime.TotalSeconds >= 5))
+                notes.Add("Colours came from form " + (suppliedBy + 1).ToString(n) + " of the viewpoint ("
+                          + string.Join(", ", askedOf) + " entries returned); " + direct.ToString(n)
+                          + " named document items, " + byGuid.ToString(n) + " were found by GUID in one pass. "
+                          + "Asking took " + askedFor.TotalSeconds.ToString("0.0", n) + " s, reading "
+                          + (colourTime - askedFor).TotalSeconds.ToString("0.0", n) + " s.");
 
             _problem = notes.Count == 0
                 ? null
@@ -557,6 +628,12 @@ namespace CamelWorks.Nav
             const double near = 1.0 / 512;
 
             return Math.Abs(a.R - b.R) < near && Math.Abs(a.G - b.G) < near && Math.Abs(a.B - b.B) < near;
+        }
+
+        private static Guid SafeGuid(ModelItem item)
+        {
+            try { return item.InstanceGuid; }
+            catch (Exception) { return Guid.Empty; }
         }
 
         private static bool SafeHasColours(SavedViewpoint view)
