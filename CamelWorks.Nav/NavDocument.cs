@@ -1102,9 +1102,14 @@ namespace CamelWorks.Nav
         /// </summary>
         internal void Remember(ElementKey key, ModelItem item)
         {
-            if (key.IsEmpty || !InDocument(item)) return;
+            if (key.IsEmpty) return;
 
-            _found[key.ToString()] = item;
+            // The document's own item, never the one handed in: a copy from a captured viewpoint
+            // passes for the element and Navisworks refuses it later, in the middle of an apply.
+            var own = Own(item);
+            if (own == null) return;
+
+            _found[key.ToString()] = own;
         }
 
         /// <summary>
@@ -1116,16 +1121,32 @@ namespace CamelWorks.Nav
         /// same element. Asking the document for the item's path is the cheapest test the API
         /// offers, and it refuses exactly those items.
         /// </summary>
-        internal bool InDocument(ModelItem item)
+        internal bool InDocument(ModelItem item) => Own(item) != null;
+
+        /// <summary>
+        /// The document's own item at the place this one names, or null when the document has none.
+        ///
+        /// CreatePathId gives the path from the model root to an item, and ResolvePathId gives
+        /// back "the saved item referenced by" that path. Going there and back turns a copy, such
+        /// as one a captured viewpoint hands out, into the element in the document. Asking for the
+        /// path alone was not enough: it answers for some copies too, and the copy then failed
+        /// with "only valid for ModelItem in a document" when a layer was applied.
+        /// </summary>
+        /// <param name="item">An item, the document's or a copy.</param>
+        internal ModelItem? Own(ModelItem item)
         {
+            if (item == null) return null;
+
             try
             {
                 var id = Document.Models.CreatePathId(item);
-                return id != null && !string.IsNullOrEmpty(id.PathId);
+                if (id == null || string.IsNullOrEmpty(id.PathId)) return null;
+
+                return Document.Models.ResolvePathId(id);
             }
             catch (Exception)
             {
-                return false;
+                return null;
             }
         }
 

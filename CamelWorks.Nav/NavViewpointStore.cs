@@ -385,13 +385,8 @@ namespace CamelWorks.Nav
             var sources = new List<SavedViewpoint> { found };
             foreach (var other in others) if (other != null) sources.Add(other);
 
-            // Twice, when Navisworks says there are colours and every form came back empty: a scan
-            // repeated straight after such a read has returned them, so the first request alone is
-            // not an answer.
-            for (var attempt = 0; attempt < 2 && appearance == null && !stopped; attempt++)
+            if (!stopped)
             {
-                if (attempt == 1 && !SafeHasColours(found)) break;
-
                 for (var i = 0; i < sources.Count && appearance == null; i++)
                 {
                     try
@@ -441,7 +436,9 @@ namespace CamelWorks.Nav
                         // An item from outside the document waits for the one pass below. Looking
                         // each up on its own was a search of the model per record, and a view
                         // colouring a few thousand items took minutes.
-                        if (!_document.InDocument(over.Item))
+                        var own = _document.Own(over.Item);
+
+                        if (own == null)
                         {
                             var guid = SafeGuid(over.Item);
                             if (guid == Guid.Empty) lost++;
@@ -450,7 +447,7 @@ namespace CamelWorks.Nav
                         }
 
                         direct++;
-                        if (!Add(origins, ref node, over.Item, false, colour, over.Transparency)) lost++;
+                        if (!Add(origins, ref node, own, false, colour, over.Transparency)) lost++;
                     }
             }
             catch (Exception e)
@@ -650,7 +647,13 @@ namespace CamelWorks.Nav
             // looked up again by its key, which for an element with a GUID is a native search. One
             // that cannot be found is counted with the lost, rather than turned into a layer that
             // Navisworks will refuse. No index is built for it: that is a walk of the federation.
-            if (!_document.InDocument(item))
+            var mine = _document.Own(item);
+
+            if (mine != null)
+            {
+                item = mine;
+            }
+            else
             {
                 ModelItem? own = null;
 
@@ -664,7 +667,8 @@ namespace CamelWorks.Nav
                     own = null;
                 }
 
-                if (own == null || !_document.InDocument(own)) return false;
+                own = own == null ? null : _document.Own(own);
+                if (own == null) return false;
 
                 item = own;
             }
