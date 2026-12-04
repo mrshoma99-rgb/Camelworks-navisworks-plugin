@@ -194,6 +194,10 @@ foreach ($year in $years) {
     }
 
     Copy-Item "CamelWorks.UI/CamelWorks.xaml" -Destination "$yeardir/en-US"
+
+    # A local install takes developer builds from tools\dev-reload.ps1 without a restart. The
+    # release build never carries this file, so an installed release never looks for one.
+    Set-Content -Path (Join-Path $yeardir "DevReload.on") -Value "Ribbon presses run the newest build in %LOCALAPPDATA%\CamelWorks\dev."
     Copy-Item "CamelWorks.UI/Resources/*.png" -Destination "$yeardir/Resources"
 }
 

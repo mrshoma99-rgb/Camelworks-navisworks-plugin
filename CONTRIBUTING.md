@@ -73,6 +73,17 @@ project runs on a small Actions budget, so a validated push beats three speculat
 `docs/apps/` carries a product audit per app — the job it does, what was wrong, what changed, and
 what was judged out of scope. If you change a tab, that is where the reasoning goes.
 
+## Trying a change in Navisworks
+
+`tools\build-installer.ps1` builds the installer on your own PC and installs it for Navisworks
+Manage 2024, without GitHub Actions. Run it with Navisworks closed.
+
+A build installed that way also takes developer builds without a restart. With Navisworks open,
+run `tools\dev-reload.ps1`, close the CamelWorks window you are testing, and press its ribbon
+button again: it opens from the new build. The ribbon itself, and markers drawn in the 3D view,
+still come from the installed build; a change to those needs `build-installer.ps1` and a restart.
+Each build loaded stays in memory until Navisworks closes, so restart now and then.
+
 ## What the licence means for a contribution
 
 CamelWorks is **Apache 2.0 with the Commons Clause**: free to use, including commercially, and not

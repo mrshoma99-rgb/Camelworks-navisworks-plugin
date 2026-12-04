@@ -78,50 +78,14 @@ namespace CamelWorks.UI
             // the duplicate tabs in place for the whole session.
             Shell.RibbonTabMerger.Install();
 
-            var command = CommandCatalogue.Find(commandId);
+            // A local developer install hands the press to the newest build in the dev folder, so
+            // a change is tried without restarting Navisworks. A release install never does.
+            var forwarded = DevReload.TryForward(commandId, out var reloadSaid);
+            if (reloadSaid != null) Warn(reloadSaid);
+            if (forwarded) return 0;
 
-            if (command == null)
-            {
-                // A button in the XAML with no entry in the catalogue. Named rather than ignored:
-                // silently doing nothing is the one behaviour a user cannot report usefully.
-                Warn("CamelWorks has no handler for the command \"" + commandId + "\".\n\n"
-                     + "This means the ribbon layout and the command catalogue have got out of step, "
-                     + "which is a bug in this build rather than anything you did.");
-                return 0;
-            }
-
-            try
-            {
-                string? said;
-
-                if (command.AppId != null)
-                {
-                    said = AppWindow.Show(command.AppId);
-                }
-                else if (command.ToolId == null)
-                {
-                    // A catalogue entry naming neither. There are none, and a button that does
-                    // nothing is the one failure a user cannot report, so it says so.
-                    said = command.Title + " does not name anything to open. This is a bug in "
-                           + "this build rather than anything you did.";
-                }
-                else if (command.Tool?.Shape == ToolShape.Act)
-                {
-                    said = Actions.Run(command.Id);
-                }
-                else
-                {
-                    said = ToolViews.Open(command.ToolId);
-                }
-
-                if (said != null) Warn(said);
-            }
-            catch (Exception e)
-            {
-                // A plug-in command that throws takes the host's message loop with it in some
-                // versions. Whatever went wrong, it stops here and is shown as text.
-                Warn(command.Title + " could not run.\n\n" + e.Message);
-            }
+            var said = DevEntry.Execute(commandId);
+            if (said != null) Warn(said);
 
             return 0;
         }
@@ -156,7 +120,7 @@ namespace CamelWorks.UI
         /// Navisworks when a settings window was shut.
         /// </summary>
         /// <param name="message">What to say.</param>
-        private static void Warn(string message)
+        internal static void Warn(string message)
         {
             var owner = Shell.HostWindow.Frame();
 

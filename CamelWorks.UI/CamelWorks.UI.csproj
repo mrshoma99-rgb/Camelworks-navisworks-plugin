@@ -7,6 +7,8 @@
     <Nullable>enable</Nullable>
     <LangVersion>10.0</LangVersion>
     <AssemblyName>CamelWorks.UI</AssemblyName>
+    <!-- tools/dev-reload.ps1 names every assembly after its build, so Navisworks can load it beside the installed one. -->
+    <AssemblyName Condition="'$(DevStamp)' != ''">CamelWorks.UI.$(DevStamp)</AssemblyName>
     <RootNamespace>CamelWorks.UI</RootNamespace>
     <PlatformTarget>x64</PlatformTarget>
     <OutputType>Library</OutputType>
