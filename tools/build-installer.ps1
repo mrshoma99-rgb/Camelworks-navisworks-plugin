@@ -120,9 +120,32 @@ function Explain([string]$log) {
     Write-Host "Paste the lines above when reporting this."
 }
 
+# CamelWorks.Core targets netstandard2.0, whose reference assemblies come from the NETStandard.Library
+# package. A copy in the NuGet cache that was only partly extracted passes restore and then fails
+# every compile with "Predefined type 'System.Object' is not defined". Check the copy, and remove
+# it when its reference assembly is missing so that the next restore downloads it again.
+function Repair-NetStandard {
+    $cache = (& dotnet nuget locals global-packages --list) -replace '^global-packages:\s*', ''
+    $cache = $cache.Trim()
+    if (-not $cache) { return $false }
+    $package = Join-Path $cache 'netstandard.library'
+    if (-not (Test-Path $package)) { return $false }
+    $broken = $false
+    foreach ($version in Get-ChildItem $package -Directory) {
+        $ref = Join-Path $version.FullName 'build\netstandard2.0\ref\netstandard.dll'
+        if (-not (Test-Path $ref)) {
+            Write-Host "NETStandard.Library $($version.Name) in the NuGet cache is incomplete; removing it." -ForegroundColor Yellow
+            Remove-Item $version.FullName -Recurse -Force
+            $broken = $true
+        }
+    }
+    return $broken
+}
+
 # ---- Build and stage the per-year bundle --------------------------------------------------------
 
 $years = $Years
+[void](Repair-NetStandard)
 Write-Host "Building for Navisworks $($years -join ', ')." -ForegroundColor Cyan
 
 foreach ($year in $years) {
@@ -131,7 +154,7 @@ foreach ($year in $years) {
     # Packages first, as a step of its own with its own messages. A failed download otherwise
     # surfaces only as hundreds of "Predefined type 'System.Object' is not defined" errors.
     foreach ($project in 'CamelWorks.UI/CamelWorks.UI.csproj', 'CamelWorks.Nav.Clash/CamelWorks.Nav.Clash.csproj') {
-        dotnet restore $project -p:NavisworksYear=$year --nologo @relax
+        dotnet restore $project -p:NavisworksYear=$year --force --nologo @relax
         if ($LASTEXITCODE -ne 0) {
             Write-Host ""
             Write-Host "The packages could not be downloaded. The lines above starting with 'error NU'" -ForegroundColor Red
