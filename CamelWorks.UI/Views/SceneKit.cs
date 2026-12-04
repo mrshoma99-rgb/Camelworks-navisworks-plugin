@@ -100,9 +100,22 @@ namespace CamelWorks.UI.Views
 
                 if (_found.TryGetValue(signature, out var already)) return already;
 
-                var outcome = _session.Search.Run(DnfCompiler.Compile(target.Expression));
-                _found[signature] = outcome.Keys;
-                return outcome.Keys;
+                var plan = DnfCompiler.Compile(target.Expression);
+                var outcome = _session.Search.Run(plan);
+
+                // Everything is geometry already, and holding every element costs more than it saves.
+                if (plan.MatchesEverything)
+                {
+                    _found[signature] = outcome.Keys;
+                    return outcome.Keys;
+                }
+
+                // Reduced to geometry, as a selection is. A set naming a file, a layer or a group
+                // otherwise hands the stack nodes it cannot read back, and the layer never takes.
+                var keys = _session.Model.LeafKeys(outcome.Items.Cast<Autodesk.Navisworks.Api.ModelItem>());
+
+                _found[signature] = keys;
+                return keys;
             }
         }
 

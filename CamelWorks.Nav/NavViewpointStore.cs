@@ -294,9 +294,10 @@ namespace CamelWorks.Nav
             // A captured viewpoint is not part of the document, and the items it reports can be
             // copies that belong to no document, which Navisworks then refuses everywhere else. So
             // it is added to the saved viewpoints, read from there, and removed after, so that
-            // what is read are the document's own items and nothing is left behind.
-            var before = new HashSet<Guid>();
-            Walk(Host.SavedViewpoints.ToSavedItemCollection(), null, (item, _) => before.Add(item.Guid));
+            // what is read are the document's own items and nothing is left behind. The copy is
+            // found again by a name nothing else carries: saved items in a published NWD can share
+            // an empty Guid, so telling the new item apart by Guid found nothing.
+            var marker = "CamelWorks scan " + Guid.NewGuid().ToString("N");
 
             SavedViewpoint? added = null;
 
@@ -304,12 +305,13 @@ namespace CamelWorks.Nav
 
             try
             {
-                Host.SavedViewpoints.AddCopy(captured);
+                var copy = (SavedViewpoint)captured.CreateCopy();
+                copy.DisplayName = marker;
 
-                Walk(Host.SavedViewpoints.ToSavedItemCollection(), null, (item, _) =>
-                {
-                    if (added == null && !before.Contains(item.Guid)) added = item;
-                });
+                Host.SavedViewpoints.AddCopy(Host.SavedViewpoints.RootItem, copy);
+
+                added = Children(Host.SavedViewpoints.RootItem).OfType<SavedViewpoint>().LastOrDefault(
+                    v => string.Equals(v.DisplayName, marker, StringComparison.Ordinal));
 
                 if (added == null)
                 {
@@ -318,7 +320,7 @@ namespace CamelWorks.Nav
                     return null;
                 }
 
-                return Read(added, "the current view", step);
+                return Read(added, "the current view", step, screen: true);
             }
             catch (Exception e)
             {
@@ -329,7 +331,7 @@ namespace CamelWorks.Nav
             {
                 if (added != null)
                 {
-                    try { Host.SavedViewpoints.Remove(added); }
+                    try { Host.SavedViewpoints.Remove(Host.SavedViewpoints.RootItem, added); }
                     catch (Exception) { }
                 }
 
@@ -337,7 +339,7 @@ namespace CamelWorks.Nav
             }
         }
 
-        private OriginReport? Read(SavedViewpoint found, string what, Func<int, bool>? step)
+        private OriginReport? Read(SavedViewpoint found, string what, Func<int, bool>? step, bool screen = false)
         {
             var origins = new List<ScannedOrigin>();
             var node = 0;
@@ -396,6 +398,24 @@ namespace CamelWorks.Nav
                 refused = (refused == null ? string.Empty : refused + "; ") + "colours: " + e.Message;
             }
 
+            // A viewpoint can hold colours that GetAppearanceOverrides does not return: Navisworks
+            // says it has them and hands back an empty list. What is on screen can still be read,
+            // because each item's geometry reports the colour it shows next to its own. Only for
+            // the view on screen; a saved viewpoint that is not open shows none of its colours.
+            var fromGeometry = 0;
+
+            if (screen && !stopped && colourRecords == 0)
+            {
+                try
+                {
+                    fromGeometry = ReadShownColours(origins, ref node, ref lost, step, ref read, ref stopped);
+                }
+                catch (Exception e)
+                {
+                    refused = (refused == null ? string.Empty : refused + "; ") + "colours on screen: " + e.Message;
+                }
+            }
+
             if (refused != null && origins.Count == 0)
             {
                 _problem = "Navisworks would not report what " + what + " records (" + refused + ").";
@@ -414,15 +434,18 @@ namespace CamelWorks.Nav
                 notes.Add(empty.ToString(n) + " of " + colourRecords.ToString(n)
                           + " colour records named no item or no colour.");
 
-            if (colourRecords == 0 && SafeHasColours(found))
-                notes.Add("Navisworks says " + what + " holds colour overrides but returned none of them.");
+            if (colourRecords == 0 && fromGeometry == 0 && SafeHasColours(found))
+                notes.Add(screen
+                    ? "Navisworks says " + what + " holds colour overrides, but no item on screen shows a colour other than its own."
+                    : "Navisworks says " + what + " holds colour overrides but does not report them for a viewpoint that is not open. "
+                      + "Go to the viewpoint in Navisworks and scan again to read its colours from the screen.");
 
             if (refused != null)
                 notes.Add("Navisworks refused part of the read (" + refused + ").");
 
             _problem = notes.Count == 0
                 ? null
-                : "Read " + hiddenRecords.ToString(n) + " hidden and " + colourRecords.ToString(n)
+                : "Read " + hiddenRecords.ToString(n) + " hidden and " + (colourRecords + fromGeometry).ToString(n)
                   + " colour records. " + string.Join(" ", notes);
 
             // Deepest first, as a scan reports them, because that is the order layers go in.
@@ -433,6 +456,53 @@ namespace CamelWorks.Nav
             // Nothing was walked: the records name their own nodes, so there is no element count
             // to report and nothing that could have been stopped part way.
             return new OriginReport(ordered, 0, ordered.Count, stopped);
+        }
+
+        /// <summary>
+        /// Adds an origin for each item whose geometry shows a colour or transparency other than its
+        /// own, which is what a viewpoint's colour overrides do once it is on screen. Returns how
+        /// many were found.
+        /// </summary>
+        private int ReadShownColours(List<ScannedOrigin> origins, ref int node, ref int lost,
+                                     Func<int, bool>? step, ref int read, ref bool stopped)
+        {
+            var search = new Search();
+            search.Selection.SelectAll();
+            search.SearchConditions.Add(SearchCondition.HasCategoryByName(PropertyCategoryNames.Geometry));
+
+            var found = 0;
+
+            foreach (ModelItem item in search.FindAll(Host, false))
+            {
+                if (step != null && !step(read++)) { stopped = true; break; }
+
+                var geometry = item.Geometry;
+                if (geometry == null) continue;
+
+                var colour = Same(geometry.ActiveColor, geometry.PermanentColor)
+                    ? (Colour?)null
+                    : NavValues.ToColour(geometry.ActiveColor);
+
+                var transparency = Math.Abs(geometry.ActiveTransparency - geometry.PermanentTransparency) < 0.002
+                    ? (double?)null
+                    : geometry.ActiveTransparency;
+
+                if (colour == null && transparency == null) continue;
+
+                found++;
+                if (!Add(origins, ref node, item, false, colour, transparency)) lost++;
+            }
+
+            return found;
+        }
+
+        private static bool Same(Color? a, Color? b)
+        {
+            if (a == null || b == null) return a == null && b == null;
+
+            const double near = 1.0 / 512;
+
+            return Math.Abs(a.R - b.R) < near && Math.Abs(a.G - b.G) < near && Math.Abs(a.B - b.B) < near;
         }
 
         private static bool SafeHasColours(SavedViewpoint view)

@@ -906,6 +906,34 @@ namespace CamelWorks.Nav
             return keys;
         }
 
+        /// <summary>
+        /// The keys of the geometry-bearing nodes in or under some items, each held for later.
+        ///
+        /// A set can hold a file, a layer or a group as readily as the elements in it. An appearance
+        /// layer aimed at such a node read back nothing for it and never took, where the same
+        /// elements picked by selecting them did, because a selection is reduced to geometry first.
+        /// This gives a set the same treatment.
+        /// </summary>
+        /// <param name="items">The items, as the host gave them.</param>
+        public IReadOnlyList<ElementKey> LeafKeys(IEnumerable<ModelItem> items)
+        {
+            var keys = new List<ElementKey>();
+            if (items == null) return keys;
+
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var item in Leaves(items))
+            {
+                var key = NavKeys.Of(item);
+                if (key.IsEmpty || !seen.Add(key.ToString())) continue;
+
+                keys.Add(key);
+                Remember(key, item);
+            }
+
+            return keys;
+        }
+
         private IEnumerable<IModelItem> ResolveMany(IReadOnlyList<ElementKey>? keys)
         {
             if (keys == null) yield break;
