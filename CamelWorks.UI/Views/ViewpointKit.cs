@@ -138,6 +138,12 @@ namespace CamelWorks.UI.Views
             /// </summary>
             private BoardList? _list;
             private Border? _actionsHost;
+
+            /// <summary>The width of the actions card, as last dragged.</summary>
+            private double _actionsWidth = 400;
+
+            /// <summary>Folders folded shut in the list.</summary>
+            private readonly HashSet<string> _folded = new HashSet<string>(StringComparer.Ordinal);
             private Border? _tickedPill;
             private Border? _bar;
 
@@ -210,11 +216,24 @@ namespace CamelWorks.UI.Views
                 var root = SceneKit.KitLook.Rows(SceneKit.KitLook.Auto, SceneKit.KitLook.Fill, SceneKit.KitLook.Auto);
                 root.Margin = new Thickness(16);
 
-                var lede = SceneKit.KitLook.Hint("Bulk operations on saved viewpoints.");
-                lede.Margin = new Thickness(0, 0, 0, 12);
-                root.Children.Add(SceneKit.KitLook.At(lede, 0));
+                // The gap between the two cards can be dragged; the width is kept across redraws.
+                var cards = SceneKit.KitLook.Columns(SceneKit.KitLook.Fill, SceneKit.KitLook.Px(12),
+                                                     SceneKit.KitLook.Px(_actionsWidth));
+                cards.ColumnDefinitions[0].MinWidth = 360;
+                cards.ColumnDefinitions[2].MinWidth = 300;
 
-                var cards = SceneKit.KitLook.Columns(SceneKit.KitLook.Fill, SceneKit.KitLook.Px(12), SceneKit.KitLook.Px(400));
+                var split = new GridSplitter
+                {
+                    Width = 12,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    ResizeDirection = GridResizeDirection.Columns,
+                    ResizeBehavior = GridResizeBehavior.PreviousAndNext,
+                    Background = System.Windows.Media.Brushes.Transparent,
+                    Focusable = false,
+                };
+                split.DragCompleted += (_, __) => _actionsWidth = cards.ColumnDefinitions[2].ActualWidth;
+                cards.Children.Add(SceneKit.KitLook.At(split, 0, 1));
                 cards.Children.Add(SceneKit.KitLook.At(ViewpointsCard(session), 0, 0));
                 _actionsHost = new Border { Child = ActionsCard(session) };
                 cards.Children.Add(SceneKit.KitLook.At(_actionsHost, 0, 2));
@@ -323,7 +342,10 @@ namespace CamelWorks.UI.Views
 
                     var row = new ViewItem(view) { Folder = folder };
                     folder.Views.Add(row);
-                    items.Add(row);
+
+                    // A folded folder keeps its heading and hides its viewpoints; a filter opens
+                    // every folder, so a match is never hidden inside a shut one.
+                    if (_needle.Length > 0 || !_folded.Contains(name)) items.Add(row);
                 }
 
                 _list.ItemsSource = items;
@@ -377,13 +399,34 @@ namespace CamelWorks.UI.Views
                                                  + folder.Views.Count.ToString(CultureInfo.InvariantCulture));
                 count.VerticalAlignment = VerticalAlignment.Center;
 
+                var shut = _folded.Contains(folder.Name) && _needle.Length == 0;
+
                 var caption = SceneKit.KitLook.Caps(folder.Name);
                 caption.VerticalAlignment = VerticalAlignment.Center;
-                caption.Margin = new Thickness(8, 0, 8, 0);
+
+                var line = SceneKit.KitLook.Columns(SceneKit.KitLook.Px(18), SceneKit.KitLook.Fill);
+                line.Children.Add(SceneKit.KitLook.At(Ui.Glyph(shut ? Glyphs.Right : Glyphs.Down, 12, "Muted"), 0, 0));
+                line.Children.Add(SceneKit.KitLook.At(caption, 0, 1));
+
+                var fold = new Button
+                {
+                    Content = line,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    Padding = new Thickness(6, 2, 8, 2),
+                    Margin = new Thickness(6, 0, 0, 0),
+                }.Wearing("ListRow");
+
+                AutomationProperties.SetName(fold, (shut ? "Open " : "Fold ") + folder.Name);
+
+                fold.Click += (_, __) =>
+                {
+                    if (!_folded.Remove(folder.Name)) _folded.Add(folder.Name);
+                    FillList();
+                };
 
                 var grid = SceneKit.KitLook.Columns(SceneKit.KitLook.Auto, SceneKit.KitLook.Fill, SceneKit.KitLook.Auto);
                 grid.Children.Add(SceneKit.KitLook.At(mark, 0, 0));
-                grid.Children.Add(SceneKit.KitLook.At(caption, 0, 1));
+                grid.Children.Add(SceneKit.KitLook.At(fold, 0, 1));
                 grid.Children.Add(SceneKit.KitLook.At(count, 0, 2));
 
                 var band = new Border

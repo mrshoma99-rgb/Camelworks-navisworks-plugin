@@ -784,6 +784,12 @@ namespace CamelWorks.UI.Views
             private StackPanel? _rows;
             private Border? _bar;
             private BoardList? _viewList;
+
+            /// <summary>The width of the viewpoint list, as last dragged.</summary>
+            private double _viewsWidth = 320;
+
+            /// <summary>Viewpoint folders folded shut in the list.</summary>
+            private readonly HashSet<string> _foldedViews = new HashSet<string>(StringComparer.Ordinal);
             private Border? _layersHost;
             private string _viewNeedle = string.Empty;
 
@@ -817,12 +823,25 @@ namespace CamelWorks.UI.Views
                 var root = KitLook.Rows(KitLook.Auto, KitLook.Fill, KitLook.Auto);
                 root.Margin = new Thickness(16);
 
-                var top = KitLook.Hint("Appearance overrides, per viewpoint.");
-                top.Margin = new Thickness(0, 0, 0, 12);
-                root.Children.Add(KitLook.At(top, 0));
-
-                var cards = KitLook.Columns(KitLook.Px(320), KitLook.Px(12), KitLook.Fill);
+                // The two lists share the width, and the gap between them can be dragged. The width
+                // is kept across redraws of the page.
+                var cards = KitLook.Columns(KitLook.Px(_viewsWidth), KitLook.Px(12), KitLook.Fill);
+                cards.ColumnDefinitions[0].MinWidth = 220;
+                cards.ColumnDefinitions[2].MinWidth = 360;
                 cards.Children.Add(KitLook.At(ViewpointsCard(session), 0, 0));
+
+                var split = new GridSplitter
+                {
+                    Width = 12,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    ResizeDirection = GridResizeDirection.Columns,
+                    ResizeBehavior = GridResizeBehavior.PreviousAndNext,
+                    Background = Brushes.Transparent,
+                    Focusable = false,
+                };
+                split.DragCompleted += (_, __) => _viewsWidth = cards.ColumnDefinitions[0].ActualWidth;
+                cards.Children.Add(KitLook.At(split, 0, 1));
                 _layersHost = new Border { Child = LayersCard(session) };
                 cards.Children.Add(KitLook.At(_layersHost, 0, 2));
                 root.Children.Add(KitLook.At(cards, 1));
@@ -875,9 +894,15 @@ namespace CamelWorks.UI.Views
             /// <summary>A folder heading in the viewpoint list.</summary>
             private sealed class KitHeading
             {
-                internal KitHeading(string name) => Name = name;
+                internal KitHeading(string name, int count = 0)
+                {
+                    Name = name;
+                    Count = count;
+                }
 
                 internal string Name { get; }
+
+                internal int Count { get; }
             }
 
             private void FillViews()
@@ -895,11 +920,15 @@ namespace CamelWorks.UI.Views
 
                 if (shown.Count == 0) items.Add(new KitHeading(string.Empty));
 
-                // Grouped under their folder, in the order the host lists them.
+                // Grouped under their folder, in the order the host lists them. A folded folder
+                // keeps its heading and hides its viewpoints; a filter opens every folder, so a
+                // match is never hidden inside a shut one.
                 foreach (var folder in shown.GroupBy(s => s.Folder ?? string.Empty))
                 {
-                    if (folder.Key.Length > 0) items.Add(new KitHeading(folder.Key));
-                    items.AddRange(folder);
+                    if (folder.Key.Length > 0) items.Add(new KitHeading(folder.Key, folder.Count()));
+
+                    if (folder.Key.Length == 0 || wanted.Length > 0 || !_foldedViews.Contains(folder.Key))
+                        items.AddRange(folder);
                 }
 
                 _viewList.ItemsSource = items;
@@ -916,9 +945,35 @@ namespace CamelWorks.UI.Views
                         return none;
                     }
 
+                    var shut = _foldedViews.Contains(heading.Name) && _viewNeedle.Length == 0;
+
                     var caps = KitLook.Caps(heading.Name);
-                    caps.Margin = new Thickness(12, 10, 12, 4);
-                    return caps;
+                    caps.TextTrimming = TextTrimming.CharacterEllipsis;
+
+                    var count = KitLook.Mono(heading.Count.ToString(CultureInfo.InvariantCulture));
+                    count.VerticalAlignment = VerticalAlignment.Center;
+
+                    var line = KitLook.Columns(KitLook.Px(18), KitLook.Fill, KitLook.Auto);
+                    line.Children.Add(KitLook.At(Ui.Glyph(shut ? Glyphs.Right : Glyphs.Down, 12, "Muted"), 0, 0));
+                    line.Children.Add(KitLook.At(caps, 0, 1));
+                    line.Children.Add(KitLook.At(count, 0, 2));
+
+                    var fold = new Button
+                    {
+                        Content = line,
+                        HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                        Padding = new Thickness(8, 8, 12, 4),
+                    }.Wearing("ListRow");
+
+                    AutomationProperties.SetName(fold, (shut ? "Open " : "Fold ") + heading.Name);
+
+                    fold.Click += (_, __) =>
+                    {
+                        if (!_foldedViews.Remove(heading.Name)) _foldedViews.Add(heading.Name);
+                        FillViews();
+                    };
+
+                    return fold;
                 }
 
                 return item is KitScene scene ? ViewRow(session, scene) : null;
@@ -949,9 +1004,51 @@ namespace CamelWorks.UI.Views
                 button.Padding = new Thickness(string.IsNullOrEmpty(scene.Folder) ? 12 : 24, 6, 12, 6);
                 AutomationProperties.SetName(button, scene.Name);
 
+                // A click shows the viewpoint's layers and leaves Navisworks where it is. Going to
+                // the viewpoint is the symbol that appears on hover, beside the row.
                 button.Click += (_, __) => Select(session, scene.Id);
 
-                var frame = new Border { Child = button, BorderThickness = new Thickness(3, 0, 0, 0) };
+                var row = KitLook.Columns(KitLook.Fill, KitLook.Auto);
+                row.Children.Add(KitLook.At(button, 0, 0));
+
+                Button? go = null;
+
+                if (scene.Id != null)
+                {
+                    var id = scene.Id;
+
+                    go = Ui.Icon(Glyphs.Onward, "Go to " + scene.Name + " in Navisworks", () =>
+                    {
+                        if (!session.Viewpoints.Apply(id))
+                        {
+                            _said.Children.Clear();
+                            _said.Children.Add(Ui.Problem(session.Viewpoints.LastProblem
+                                                          ?? "Navisworks would not go to that viewpoint."));
+                            return;
+                        }
+
+                        _onViewpoint = id;
+                        Select(session, id);
+                    });
+
+                    go.Visibility = Visibility.Hidden;
+                    go.VerticalAlignment = VerticalAlignment.Center;
+                    go.Margin = new Thickness(0, 0, 6, 0);
+                    row.Children.Add(KitLook.At(go, 0, 1));
+                }
+
+                var frame = new Border
+                {
+                    Child = row,
+                    BorderThickness = new Thickness(3, 0, 0, 0),
+                    Background = Brushes.Transparent,
+                };
+
+                if (go != null)
+                {
+                    frame.MouseEnter += (_, __) => go.Visibility = Visibility.Visible;
+                    frame.MouseLeave += (_, __) => go.Visibility = Visibility.Hidden;
+                }
 
                 if (scene.Id == _at)
                 {
@@ -1297,9 +1394,44 @@ namespace CamelWorks.UI.Views
 
                 band.Tint(Border.BorderBrushProperty, "Bd");
                 if (_picked.Contains(layer.Id)) band.Tint(Border.BackgroundProperty, "AccentWash");
+                else band.Background = Brushes.Transparent;
+
+                // The whole row picks the layer, not only its box; a double click opens it. Clicks
+                // on the row's own controls - the box, the eye - are theirs.
+                band.Cursor = System.Windows.Input.Cursors.Hand;
+
+                band.MouseLeftButtonUp += (_, e) =>
+                {
+                    if (OnControl(e.OriginalSource as DependencyObject, band)) return;
+
+                    if (!_picked.Remove(layer.Id)) _picked.Add(layer.Id);
+                    RedrawRows(session);
+                };
+
+                band.MouseLeftButtonDown += (_, e) =>
+                {
+                    if (e.ClickCount != 2 || OnControl(e.OriginalSource as DependencyObject, band)) return;
+
+                    e.Handled = true;
+                    ShowEditor(session, layer);
+                };
 
                 return band;
             }
+
+            /// <summary>Whether a click landed on a control inside the row rather than the row itself.</summary>
+            private static bool OnControl(DependencyObject? from, DependencyObject row)
+            {
+                for (var at = from; at != null && !ReferenceEquals(at, row); at = Parent(at))
+                    if (at is ButtonBase) return true;
+
+                return false;
+            }
+
+            private static DependencyObject? Parent(DependencyObject child) =>
+                child is Visual || child is System.Windows.Media.Media3D.Visual3D
+                    ? VisualTreeHelper.GetParent(child)
+                    : LogicalTreeHelper.GetParent(child);
 
             /// <summary>
             /// How many elements a layer covers, where that is known without a search.
