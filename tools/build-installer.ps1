@@ -95,6 +95,31 @@ $staging = Join-Path $work "staging"
 if (Test-Path $work) { Remove-Item $work -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $staging, $Out | Out-Null
 
+# When a build fails, the first errors say why and the rest follow from them: a project that got no
+# references reports hundreds of "Predefined type 'System.Object' is not defined" lines that hide
+# the one line about the cause. This prints the cause-like lines from the full log.
+function Explain([string]$log) {
+    if (-not (Test-Path $log)) { return }
+
+    Write-Host ""
+    Write-Host "First problems in the build log ($log):" -ForegroundColor Red
+
+    $lines = Select-String -Path $log -Pattern 'error|warning (NU|MSB|NETSDK)' |
+             Where-Object { $_.Line -notmatch 'CS0518|CS0246|CS8137|CS8179' } |
+             Select-Object -First 15
+
+    if (-not $lines) {
+        $lines = Select-String -Path $log -Pattern 'error' | Select-Object -First 5
+    }
+
+    foreach ($line in $lines) { Write-Host ("  " + $line.Line.Trim()) }
+
+    Write-Host ""
+    Write-Host "SDK in use:" -ForegroundColor Red
+    & dotnet --version
+    Write-Host "Paste the lines above when reporting this."
+}
+
 # ---- Build and stage the per-year bundle --------------------------------------------------------
 
 $years = $Years
@@ -117,9 +142,12 @@ foreach ($year in $years) {
 
     # --no-incremental: the sources are the same for every year, so an up-to-date check would skip
     # the rebuild against the next year's API and ship one year's DLL four times.
+    $log = Join-Path $work "build-$year.log"
+
     dotnet build CamelWorks.UI/CamelWorks.UI.csproj -c Release --no-incremental `
-        -p:NavisworksYear=$year -p:Version=$numeric -v q --nologo @relax
-    if ($LASTEXITCODE -ne 0) { throw "CamelWorks.UI did not build for $year" }
+        -p:NavisworksYear=$year -p:Version=$numeric -v q --nologo @relax `
+        "-flp:logfile=$log;verbosity=normal"
+    if ($LASTEXITCODE -ne 0) { Explain $log; throw "CamelWorks.UI did not build for $year" }
 
     dotnet build CamelWorks.Nav.Clash/CamelWorks.Nav.Clash.csproj -c Release --no-incremental `
         -p:NavisworksYear=$year -p:Version=$numeric -v q --nologo @relax
