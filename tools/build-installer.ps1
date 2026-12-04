@@ -37,8 +37,19 @@ Set-Location $root
 
 if (-not $Out) { $Out = Join-Path $root "out" }
 
-if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
-    throw "The .NET 8 SDK is not installed. Get it from https://dotnet.microsoft.com/download/dotnet/8.0"
+# global.json pins the build to SDK 8 on purpose, and a newer SDK on its own will not do: dotnet
+# refuses to build at all. Said here in plain words rather than left to dotnet's own message.
+$hasEight = $false
+if (Get-Command dotnet -ErrorAction SilentlyContinue) {
+    $hasEight = [bool](& dotnet --list-sdks 2>$null | Where-Object { $_ -match '^8\.' })
+}
+
+if (-not $hasEight) {
+    Write-Host "The .NET 8 SDK is needed and is not installed. It installs next to any newer SDK." -ForegroundColor Red
+    Write-Host "Install it with:   winget install Microsoft.DotNet.SDK.8"
+    Write-Host "or download it:    https://dotnet.microsoft.com/download/dotnet/8.0  (SDK, Windows x64)"
+    Write-Host "Then open a new PowerShell window and run this script again."
+    exit 1
 }
 
 $numeric = $Version.TrimStart('v')
