@@ -588,16 +588,45 @@ namespace CamelWorks.UI.Views
                     if (plan.Hide.Count > 0) session.View.SetVisible(plan.Hide, false);
                     if (plan.Show.Count > 0) session.View.SetVisible(plan.Show, true);
 
-                    foreach (var batch in plan.Colours) session.View.SetColour(batch.Keys, batch.Colour);
+                    // What Navisworks was actually handed, against what the plan named. A layer that
+                    // reports its elements and then changes nothing on screen is told apart here:
+                    // either the elements were not found, or they were and the host ignored them.
+                    var asked = 0;
+                    var handed = 0;
+
+                    foreach (var batch in plan.Colours)
+                    {
+                        asked += batch.Keys.Count;
+                        handed += session.Model.ItemsFor(batch.Keys).Count;
+                        session.View.SetColour(batch.Keys, batch.Colour);
+                    }
 
                     foreach (var batch in plan.Transparencies)
+                    {
+                        asked += batch.Keys.Count;
+                        handed += session.Model.ItemsFor(batch.Keys).Count;
                         session.View.SetTransparency(batch.Keys, batch.Transparency);
+                    }
 
                     // Applying writes to the document, so the live scene is no longer the one
                     // that was read, whichever viewpoint's layers went on.
                     _cache.Forget(SceneCache.LiveScene);
 
                     _said.Children.Add(Ui.Done(plan.Explain()));
+
+                    if (handed < asked)
+                    {
+                        var n = CultureInfo.InvariantCulture;
+                        _said.Children.Add(Ui.Note(
+                            "Navisworks found " + handed.ToString("N0", n) + " of the " + asked.ToString("N0", n)
+                            + " elements given a colour or transparency; the rest were not changed."));
+                    }
+                    else if (asked > 0)
+                    {
+                        _said.Children.Add(Ui.Info(
+                            "Navisworks was given " + asked.ToString("N0", CultureInfo.InvariantCulture)
+                            + " elements to colour or make transparent, and found all of them."));
+                    }
 
                     session.Record(ActivityKind.Appearance,
                                    "applied " + Ui.Count(layers.Count, "layer") + " on " + name);

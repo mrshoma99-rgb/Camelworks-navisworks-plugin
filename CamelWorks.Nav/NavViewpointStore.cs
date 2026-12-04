@@ -459,9 +459,9 @@ namespace CamelWorks.Nav
         }
 
         /// <summary>
-        /// Adds an origin for each item whose geometry shows a colour or transparency other than its
-        /// own, which is what a viewpoint's colour overrides do once it is on screen. Returns how
-        /// many were found.
+        /// Adds an origin for each item whose geometry shows a colour or transparency other than the
+        /// one the model gave it, which is what a viewpoint's colour overrides do once it is on
+        /// screen. Returns how many were found.
         /// </summary>
         private int ReadShownColours(List<ScannedOrigin> origins, ref int node, ref int lost,
                                      Func<int, bool>? step, ref int read, ref bool stopped)
@@ -479,11 +479,14 @@ namespace CamelWorks.Nav
                 var geometry = item.Geometry;
                 if (geometry == null) continue;
 
-                var colour = Same(geometry.ActiveColor, geometry.PermanentColor)
+                // Against the original, not the permanent value: Navisworks puts a viewpoint's colours
+                // on as ordinary overrides, so the permanent value is the override itself and
+                // comparing with it found nothing.
+                var colour = Same(geometry.ActiveColor, geometry.OriginalColor)
                     ? (Colour?)null
                     : NavValues.ToColour(geometry.ActiveColor);
 
-                var transparency = Math.Abs(geometry.ActiveTransparency - geometry.PermanentTransparency) < 0.002
+                var transparency = Math.Abs(geometry.ActiveTransparency - geometry.OriginalTransparency) < 0.002
                     ? (double?)null
                     : geometry.ActiveTransparency;
 

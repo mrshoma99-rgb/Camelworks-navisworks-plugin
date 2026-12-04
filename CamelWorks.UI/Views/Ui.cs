@@ -3310,12 +3310,12 @@ namespace CamelWorks.UI.Views
         /// <summary>Something failed, and this says what.</summary>
         /// <param name="message">The failure, in the user's terms.</param>
         public static UIElement Problem(string message) =>
-            Banner(message, Glyphs.Error, "RedBg", "RedBd", "RedTx");
+            Banner(message, Glyphs.Error, "RedBg", "RedBd", "RedTx", copy: true);
 
         /// <summary>Something worth knowing before pressing the button.</summary>
         /// <param name="message">The note.</param>
         public static UIElement Note(string message) =>
-            Banner(message, Glyphs.Warn, "AmberBg", "AmberBd", "AmberTx");
+            Banner(message, Glyphs.Warn, "AmberBg", "AmberBd", "AmberTx", copy: true);
 
         /// <summary>Something that went right, said once.</summary>
         /// <param name="message">What happened.</param>
@@ -3523,7 +3523,8 @@ namespace CamelWorks.UI.Views
             job?.Trouble(write?.LastProblem);
 
         private static UIElement Banner(string message, string glyph, string wash, string edge,
-                                        string ink, string? caption = null, Action? onClick = null)
+                                        string ink, string? caption = null, Action? onClick = null,
+                                        bool copy = false)
         {
             var text = new TextBlock
             {
@@ -3565,6 +3566,21 @@ namespace CamelWorks.UI.Views
             Grid.SetColumn(said, 1);
             row.Children.Add(said);
 
+            // Problems and warnings can be copied whole, so a report says exactly what the screen
+            // said rather than somebody's retyping of it.
+            if (copy)
+            {
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                System.Windows.Controls.Button? copier = null;
+                copier = Icon(Glyphs.Copy, "Copy this message", () => CopyMessage(message, copier!), ink);
+                copier.Margin = new Thickness(8, -4, -4, -4);
+                copier.VerticalAlignment = VerticalAlignment.Top;
+
+                Grid.SetColumn(copier, 2);
+                row.Children.Add(copier);
+            }
+
             var frame = new Border
             {
                 BorderThickness = new Thickness(1),
@@ -3577,6 +3593,27 @@ namespace CamelWorks.UI.Views
             frame.Tint(Border.BackgroundProperty, wash);
             frame.Tint(Border.BorderBrushProperty, edge);
             return frame;
+        }
+
+        /// <summary>
+        /// Put one message on the clipboard and show a tick on the button that did it.
+        /// </summary>
+        /// <param name="message">The message.</param>
+        /// <param name="button">The copy button, which says whether it worked.</param>
+        private static void CopyMessage(string message, System.Windows.Controls.Button button)
+        {
+            try
+            {
+                System.Windows.Clipboard.SetText(message ?? string.Empty);
+                button.Content = Glyph(Glyphs.Tick, 17, "Ok");
+                button.ToolTip = "Copied";
+            }
+            catch (Exception error)
+            {
+                // Another program holding the clipboard open. Said on the button, because the
+                // banner it sits in is the one thing that must not change.
+                button.ToolTip = "Could not copy it: " + Describe(error);
+            }
         }
 
         // -----------------------------------------------------------------------------------
