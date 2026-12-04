@@ -14,6 +14,10 @@
     The version stamped into the bundle and the installer, e.g. 0.18.1-local. Defaults to the
     current date and time, so two local builds are never confused.
 
+.PARAMETER Years
+    Which Navisworks versions to build for. Defaults to 2024 only, which is quicker; pass
+    -Years 2024,2025,2026,2027 for the full set the release carries.
+
 .PARAMETER NoCompanions
     Skip downloading Dyncamelo and the IFC exporter. The installer then carries CamelWorks only.
 
@@ -26,6 +30,7 @@
 #>
 param(
     [string]$Version = ("0.0.0-local" + (Get-Date -Format "yyyyMMddHHmm")),
+    [string[]]$Years = @('2024'),
     [switch]$NoCompanions,
     [string]$Out
 )
@@ -87,10 +92,23 @@ New-Item -ItemType Directory -Force -Path $staging, $Out | Out-Null
 
 # ---- Build and stage the per-year bundle --------------------------------------------------------
 
-$years = '2024', '2025', '2026', '2027'
+$years = $Years
+Write-Host "Building for Navisworks $($years -join ', ')." -ForegroundColor Cyan
 
 foreach ($year in $years) {
     Write-Host "=== Building for Navisworks $year ===" -ForegroundColor Cyan
+
+    # Packages first, as a step of its own with its own messages. A failed download otherwise
+    # surfaces only as hundreds of "Predefined type 'System.Object' is not defined" errors.
+    foreach ($project in 'CamelWorks.UI/CamelWorks.UI.csproj', 'CamelWorks.Nav.Clash/CamelWorks.Nav.Clash.csproj') {
+        dotnet restore $project -p:NavisworksYear=$year --nologo @relax
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host ""
+            Write-Host "The packages could not be downloaded. The lines above starting with 'error NU'" -ForegroundColor Red
+            Write-Host "say why: usually no internet access to api.nuget.org, or a proxy blocking it."
+            throw "Package download failed for $project ($year)"
+        }
+    }
 
     # --no-incremental: the sources are the same for every year, so an up-to-date check would skip
     # the rebuild against the next year's API and ship one year's DLL four times.
