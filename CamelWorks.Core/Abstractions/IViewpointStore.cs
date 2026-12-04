@@ -65,8 +65,13 @@ namespace CamelWorks.Core.Abstractions
         /// record, so this is the read that finds them.
         /// </summary>
         /// <param name="step">Called with the records read so far; false stops the read.</param>
+        /// <param name="shownColours">
+        /// Also read colours from what each element shows, for a viewpoint whose record does not
+        /// return its colours. That checks every element in the model, so it is asked for, not done
+        /// by default.
+        /// </param>
         /// <returns>What is on screen, or null when the host would not report it.</returns>
-        OriginReport? ReadOnScreen(Func<int, bool>? step = null);
+        OriginReport? ReadOnScreen(Func<int, bool>? step = null, bool shownColours = false);
 
         /// <summary>Rename a saved viewpoint.</summary>
         bool Rename(string viewId, string newName);

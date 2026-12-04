@@ -135,7 +135,9 @@ namespace CamelWorks.Nav
         /// <inheritdoc />
         public bool Apply(string viewId)
         {
-            var found = Find(viewId);
+            // The document's own viewpoint where it can be had, not the copy the saved-item
+            // collection hands out: a copy has been seen to say it holds colours and return none.
+            var found = FindLive(viewId) ?? Find(viewId);
 
             if (found == null)
             {
@@ -264,11 +266,11 @@ namespace CamelWorks.Nav
                 return null;
             }
 
-            return Read(found, "\"" + viewId + "\"", step);
+            return Read(found, "\"" + viewId + "\"", step, false, Find(viewId));
         }
 
         /// <inheritdoc />
-        public OriginReport? ReadOnScreen(Func<int, bool>? step = null)
+        public OriginReport? ReadOnScreen(Func<int, bool>? step = null, bool shownColours = false)
         {
             SavedViewpoint? captured;
 
@@ -320,7 +322,7 @@ namespace CamelWorks.Nav
                     return null;
                 }
 
-                return Read(added, "the current view", step, screen: true);
+                return Read(added, "the current view", step, shownColours, captured);
             }
             catch (Exception e)
             {
@@ -339,7 +341,8 @@ namespace CamelWorks.Nav
             }
         }
 
-        private OriginReport? Read(SavedViewpoint found, string what, Func<int, bool>? step, bool screen = false)
+        private OriginReport? Read(SavedViewpoint found, string what, Func<int, bool>? step, bool screen = false,
+                                   params SavedViewpoint?[] others)
         {
             var origins = new List<ScannedOrigin>();
             var node = 0;
@@ -370,10 +373,42 @@ namespace CamelWorks.Nav
                 refused = "hidden items: " + e.Message;
             }
 
+            // The colours are asked of every form of the viewpoint there is: the one read for the
+            // hidden items, then the others the caller has (the document's copy, the raw capture of
+            // the screen). Navisworks has been seen to say a viewpoint holds colour overrides and
+            // return an empty list from one of them; what each one returned is reported.
+            var askedOf = new List<string>();
+            AppearanceOverrides? appearance = null;
+
+            if (!stopped)
+            {
+                var sources = new List<SavedViewpoint> { found };
+                foreach (var other in others) if (other != null) sources.Add(other);
+
+                foreach (var source in sources)
+                {
+                    try
+                    {
+                        var got = source.GetAppearanceOverrides();
+                        var count = got?.MaterialOverrides?.Count ?? 0;
+
+                        askedOf.Add(count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+                        if (count > 0)
+                        {
+                            appearance = got;
+                            break;
+                        }
+                    }
+                    catch (Exception e)
+                    {
+                        askedOf.Add("refused (" + e.Message + ")");
+                    }
+                }
+            }
+
             try
             {
-                var appearance = stopped ? null : found.GetAppearanceOverrides();
-
                 if (appearance != null)
                     foreach (var over in appearance.MaterialOverrides)
                     {
@@ -435,10 +470,8 @@ namespace CamelWorks.Nav
                           + " colour records named no item or no colour.");
 
             if (colourRecords == 0 && fromGeometry == 0 && SafeHasColours(found))
-                notes.Add(screen
-                    ? "Navisworks says " + what + " holds colour overrides, but no item on screen shows a colour other than its own."
-                    : "Navisworks says " + what + " holds colour overrides but does not report them for a viewpoint that is not open. "
-                      + "Go to the viewpoint in Navisworks and scan again to read its colours from the screen.");
+                notes.Add("Navisworks says " + what + " holds colour overrides, but its list of them came back empty "
+                          + "(entries returned, by each form of the viewpoint asked: " + string.Join(", ", askedOf) + ").");
 
             if (refused != null)
                 notes.Add("Navisworks refused part of the read (" + refused + ").");
@@ -466,15 +499,32 @@ namespace CamelWorks.Nav
         private int ReadShownColours(List<ScannedOrigin> origins, ref int node, ref int lost,
                                      Func<int, bool>? step, ref int read, ref bool stopped)
         {
-            var search = new Search();
-            search.Selection.SelectAll();
-            search.SearchConditions.Add(SearchCondition.HasCategoryByName(PropertyCategoryNames.Geometry));
-
             var found = 0;
 
-            foreach (ModelItem item in search.FindAll(Host, false))
+            // A walk down from the model roots that skips whatever is hidden: a hidden branch shows
+            // no colour, and on a viewpoint that hides a good part of the model that is most of
+            // the walk saved. Each node's children are taken as a list before anything is done
+            // with them, so nothing is enumerated while the progress line lets Navisworks run.
+            var stack = new Stack<ModelItem>();
+            foreach (ModelItem root in Host.Models.RootItems) stack.Push(root);
+
+            while (stack.Count > 0)
             {
+                var item = stack.Pop();
+
                 if (step != null && !step(read++)) { stopped = true; break; }
+
+                if (item.IsHidden) continue;
+
+                var children = item.Children.ToList();
+
+                if (children.Count > 0)
+                {
+                    for (var i = children.Count - 1; i >= 0; i--) stack.Push(children[i]);
+                    continue;
+                }
+
+                if (!item.HasGeometry) continue;
 
                 var geometry = item.Geometry;
                 if (geometry == null) continue;
@@ -518,9 +568,28 @@ namespace CamelWorks.Nav
         private bool Add(List<ScannedOrigin> origins, ref int node, ModelItem item,
                          bool hidden, Colour? colour, double? transparency)
         {
-            // An item outside the document is counted with the ones that could not be found,
-            // rather than turned into a layer that Navisworks will refuse.
-            if (!_document.InDocument(item)) return false;
+            // An item outside the document - the raw capture of the screen hands those out - is
+            // looked up again by its key, which for an element with a GUID is a native search. One
+            // that cannot be found is counted with the lost, rather than turned into a layer that
+            // Navisworks will refuse. No index is built for it: that is a walk of the federation.
+            if (!_document.InDocument(item))
+            {
+                ModelItem? own = null;
+
+                try
+                {
+                    using (_document.WithoutIndex())
+                        own = (_document.Resolve(NavKeys.Of(item)) as NavModelItem)?.Item;
+                }
+                catch (Exception)
+                {
+                    own = null;
+                }
+
+                if (own == null || !_document.InDocument(own)) return false;
+
+                item = own;
+            }
 
             if (!(_document.Wrap(item) is IModelItem ours)) return false;
 
@@ -747,6 +816,29 @@ namespace CamelWorks.Nav
             }
 
             return Try(() => Host.SavedViewpoints.Remove(found));
+        }
+
+        private SavedViewpoint? FindLive(string viewId)
+        {
+            if (string.IsNullOrWhiteSpace(viewId)) return null;
+
+            try
+            {
+                var root = Host.SavedViewpoints.RootItem;
+                if (root?.Children == null) return null;
+
+                SavedViewpoint? match = null;
+                Walk(root.Children, null, (item, path) =>
+                {
+                    if (match == null && string.Equals(path, viewId, StringComparison.OrdinalIgnoreCase)) match = item;
+                });
+
+                return match;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
         }
 
         private SavedViewpoint? Find(string viewId)

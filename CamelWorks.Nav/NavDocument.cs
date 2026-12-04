@@ -799,6 +799,21 @@ namespace CamelWorks.Nav
             // cheaper signal the host offers that a set has changed.
             var sets = new List<SelectionSet>();
 
+            // The document's own sets, not the copies the saved-item collection hands out. A copy
+            // answers with the right names and counts, but a layer coloured from the elements it
+            // returned changed nothing on screen, where the same elements selected by hand did.
+            try
+            {
+                var root = Document.SelectionSets.RootItem;
+                if (root?.Children != null) Collect(root.Children, sets);
+            }
+            catch (Exception)
+            {
+                sets.Clear();
+            }
+
+            if (sets.Count > 0) return sets;
+
             try
             {
                 Collect(Document.SelectionSets.ToSavedItemCollection(), sets);

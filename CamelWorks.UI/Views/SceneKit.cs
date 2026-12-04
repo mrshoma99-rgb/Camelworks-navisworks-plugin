@@ -608,6 +608,21 @@ namespace CamelWorks.UI.Views
                         session.View.SetTransparency(batch.Keys, batch.Transparency);
                     }
 
+                    // Read back what was just written, from a sample: a write Navisworks took but did
+                    // not show is told apart from one it ignored or that something undid.
+                    var sample = plan.Colours.SelectMany(b => b.Keys.Take(25).Select(k => (Key: k, b.Colour)))
+                                     .Take(100).ToList();
+                    var showing = 0;
+
+                    if (sample.Count > 0)
+                    {
+                        var back = session.View.ReadAppearance(sample.Select(x => x.Key).ToList())
+                                          .ToDictionary(x => x.Key, x => x.Colour);
+
+                        foreach (var x in sample)
+                            if (back.TryGetValue(x.Key, out var now) && now == x.Colour) showing++;
+                    }
+
                     // Applying writes to the document, so the live scene is no longer the one
                     // that was read, whichever viewpoint's layers went on.
                     _cache.Forget(SceneCache.LiveScene);
@@ -626,6 +641,14 @@ namespace CamelWorks.UI.Views
                         _said.Children.Add(Ui.Info(
                             "Navisworks was given " + asked.ToString("N0", CultureInfo.InvariantCulture)
                             + " elements to colour or make transparent, and found all of them."));
+                    }
+
+                    if (sample.Count > 0 && showing < sample.Count)
+                    {
+                        var n = CultureInfo.InvariantCulture;
+                        _said.Children.Add(Ui.Note(
+                            "Read back after the write, " + showing.ToString(n) + " of " + sample.Count.ToString(n)
+                            + " sampled elements carry the new colour."));
                     }
 
                     session.Record(ActivityKind.Appearance,
