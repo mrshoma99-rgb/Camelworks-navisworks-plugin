@@ -825,7 +825,7 @@ namespace CamelWorks.Nav
             //
             // A long list is the other way round, and an appearance stack hands over every element
             // its layers touch. See IndexForBulk for where the two cross.
-            IndexForBulk(keys.Count);
+            IndexForBulk(keys);
 
             foreach (var key in keys)
             {
@@ -894,7 +894,13 @@ namespace CamelWorks.Nav
             foreach (var item in Leaves(Document.CurrentSelection.SelectedItems))
             {
                 var key = NavKeys.Of(item);
-                if (!key.IsEmpty) keys.Add(key);
+                if (key.IsEmpty) continue;
+
+                keys.Add(key);
+
+                // Held, so a layer made from the selection applies without looking its
+                // elements up again.
+                Remember(key, item);
             }
 
             return keys;
@@ -939,6 +945,110 @@ namespace CamelWorks.Nav
             {
                 return Enumerable.Empty<ModelItem>();
             }
+        }
+
+        private int _noIndex;
+
+        /// <inheritdoc />
+        public IDisposable WithoutIndex()
+        {
+            _noIndex++;
+            return new Scope(() => _noIndex--);
+        }
+
+        private sealed class Scope : IDisposable
+        {
+            private Action? _end;
+
+            internal Scope(Action end) => _end = end;
+
+            public void Dispose()
+            {
+                _end?.Invoke();
+                _end = null;
+            }
+        }
+
+        /// <inheritdoc />
+        /// <remarks>
+        /// A reference is the model's scope and the host's path id within it. The scope, not the
+        /// model's position in the federation, so reordering or appending models cannot point a
+        /// reference at another model's element.
+        /// </remarks>
+        public IReadOnlyList<string> HostRefs(IReadOnlyCollection<ElementKey> keys)
+        {
+            var refs = new List<string>();
+            if (keys == null) return refs;
+
+            foreach (var key in keys)
+            {
+                if (key.IsEmpty || !_found.TryGetValue(key.ToString(), out var item) || item == null) continue;
+
+                try
+                {
+                    var id = Document.Models.CreatePathId(item);
+                    if (id == null || string.IsNullOrEmpty(id.PathId)) continue;
+                    if (id.ModelIndex < 0 || id.ModelIndex >= Document.Models.Count) continue;
+
+                    var scope = NavKeys.ScopeOf(Document.Models[id.ModelIndex]);
+                    refs.Add(scope + "|" + id.PathId);
+                }
+                catch (Exception)
+                {
+                    // An item the host will not give a reference for keeps only its key.
+                }
+            }
+
+            return refs;
+        }
+
+        /// <inheritdoc />
+        public int Recall(IReadOnlyCollection<string> refs, Func<int, bool>? step = null)
+        {
+            if (refs == null || refs.Count == 0) return 0;
+
+            var models = new Dictionary<string, int>(StringComparer.Ordinal);
+
+            for (var i = 0; i < Document.Models.Count; i++)
+            {
+                try { models[NavKeys.ScopeOf(Document.Models[i])] = i; }
+                catch (Exception) { }
+            }
+
+            var found = 0;
+            var seen = 0;
+
+            foreach (var text in refs)
+            {
+                if (step != null && !step(seen++)) break;
+
+                var cut = text?.IndexOf('|') ?? -1;
+                if (cut <= 0) continue;
+
+                if (!models.TryGetValue(text!.Substring(0, cut), out var index)) continue;
+
+                try
+                {
+                    var item = Document.Models.ResolvePathId(new Autodesk.Navisworks.Api.DocumentParts.ModelItemPathId
+                    {
+                        ModelIndex = index,
+                        PathId = text.Substring(cut + 1),
+                    });
+
+                    if (item == null) continue;
+
+                    // Keyed from the element found, so a reference that now lands on a different
+                    // element files it under that element's key and the layer does not claim it.
+                    Remember(NavKeys.Of(item), item);
+                    found++;
+                }
+                catch (Exception)
+                {
+                    // A path that no longer exists in this model. Skipped.
+                }
+            }
+
+            return found;
         }
 
         /// <summary>
@@ -1150,10 +1260,23 @@ namespace CamelWorks.Nav
         /// A no-op below the threshold, once the index exists, and once somebody has declined the
         /// walk — so the small callers it was written for are unaffected.
         /// </summary>
-        /// <param name="keys">How many keys are about to be resolved.</param>
-        internal void IndexForBulk(int keys)
+        /// <param name="keys">The keys about to be resolved.</param>
+        internal void IndexForBulk(IReadOnlyCollection<ElementKey> keys)
         {
-            if (keys < BulkResolveThreshold) return;
+            if (keys.Count < BulkResolveThreshold || _indexed) return;
+
+            // Keys already held cost nothing to resolve: a scan remembers every item it read, so a
+            // layer made from it names items this document already has in hand. Only the keys
+            // still to be looked up count towards whether the walk is worth it.
+            var unknown = 0;
+
+            foreach (var key in keys)
+            {
+                if (key.IsEmpty || _found.ContainsKey(key.ToString())) continue;
+                if (++unknown >= BulkResolveThreshold) break;
+            }
+
+            if (unknown < BulkResolveThreshold) return;
 
             EnsureIndexed();
         }
@@ -1164,6 +1287,10 @@ namespace CamelWorks.Nav
             // board one key at a time against an unindexed tree is the difference between a board
             // that opens and one that does not.
             if (_indexed) return;
+
+            // A caller that holds its own elements has said not to. Keys it cannot find directly
+            // are skipped rather than paid for with a walk of the federation.
+            if (_noIndex > 0) return;
 
             // Stop means stop.
             //

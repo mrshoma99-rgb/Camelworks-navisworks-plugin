@@ -255,6 +255,12 @@ namespace CamelWorks.Core.Tests
 
             internal AwkwardDocument(FakeDocument real) => _real = real;
 
+            public IReadOnlyList<string> HostRefs(IReadOnlyCollection<ElementKey> keys) => _real.HostRefs(keys);
+
+            public int Recall(IReadOnlyCollection<string> refs, Func<int, bool>? step = null) => _real.Recall(refs, step);
+
+            public IDisposable WithoutIndex() => _real.WithoutIndex();
+
             internal int Total => _real.Traverse(TraversalScope.WholeDocument).Count();
 
             public int Generation => _real.Generation;

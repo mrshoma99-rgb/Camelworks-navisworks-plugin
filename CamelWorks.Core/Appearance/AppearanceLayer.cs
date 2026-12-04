@@ -11,11 +11,13 @@ namespace CamelWorks.Core.Appearance
     /// <summary>What a layer points at.</summary>
     public sealed class LayerTarget
     {
-        private LayerTarget(IReadOnlyList<ElementKey> keys, SetExpression? expression, string description)
+        private LayerTarget(IReadOnlyList<ElementKey> keys, SetExpression? expression, string description,
+                            IReadOnlyList<string>? refs = null)
         {
             Keys = keys;
             Expression = expression;
             Description = description;
+            Refs = refs ?? Array.Empty<string>();
         }
 
         /// <summary>An explicit list of elements, when the layer names them.</summary>
@@ -26,6 +28,27 @@ namespace CamelWorks.Core.Appearance
 
         /// <summary>How the target reads on the layer row.</summary>
         public string Description { get; }
+
+        /// <summary>
+        /// The host's own references to the listed elements, when it gave them.
+        ///
+        /// A key names an element in a form that survives a re-export, and finding the element
+        /// again from a key that is not a GUID means indexing the whole federation. The host can
+        /// find an element from its own reference natively, so a layer that carries them applies
+        /// without any lookup, also after the document is reopened. Empty for a rule target and
+        /// for a list made where the host gave no references.
+        /// </summary>
+        public IReadOnlyList<string> Refs { get; }
+
+        /// <summary>This target with the host's references to its elements.</summary>
+        /// <param name="refs">The references, as the host document wrote them.</param>
+        public LayerTarget WithRefs(IEnumerable<string>? refs)
+        {
+            if (ReResolves || refs == null) return this;
+
+            var list = refs.Where(r => !string.IsNullOrEmpty(r)).Distinct(StringComparer.Ordinal).ToList();
+            return new LayerTarget(Keys, null, Description, list);
+        }
 
         /// <summary>
         /// True when the target is a rule rather than a list, and therefore re-resolves.
@@ -65,7 +88,7 @@ namespace CamelWorks.Core.Appearance
             if (more == null) throw new ArgumentNullException(nameof(more));
             if (ReResolves) return null;
 
-            return Elements(Keys.Concat(more), description);
+            return Elements(Keys.Concat(more), description).WithRefs(Refs);
         }
 
         /// <summary>Target whatever a set expression matches, re-resolved each time.</summary>

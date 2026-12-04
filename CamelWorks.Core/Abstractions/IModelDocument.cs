@@ -77,6 +77,30 @@ namespace CamelWorks.Core.Abstractions
     public interface IModelDocument
     {
         /// <summary>
+        /// The host's own references to the given elements, for those this document holds now.
+        ///
+        /// Written with a layer so the layer can find its elements again natively, without an
+        /// index of the federation, also after the document is reopened. Keys whose element is not
+        /// held get no reference; the caller keeps the keys either way.
+        /// </summary>
+        /// <param name="keys">The elements.</param>
+        IReadOnlyList<string> HostRefs(IReadOnlyCollection<ElementKey> keys);
+
+        /// <summary>
+        /// Find elements again from the host's references, so their keys resolve without a lookup.
+        /// </summary>
+        /// <param name="refs">References written by <see cref="HostRefs"/>.</param>
+        /// <param name="step">Called with the count so far; false stops.</param>
+        /// <returns>How many were found.</returns>
+        int Recall(IReadOnlyCollection<string> refs, Func<int, bool>? step = null);
+
+        /// <summary>
+        /// A scope in which resolving keys never indexes the federation. Keys that cannot be found
+        /// directly are skipped instead. For callers that already hold their elements.
+        /// </summary>
+        IDisposable WithoutIndex();
+
+        /// <summary>
         /// Bumped whenever the tree changes shape — append, refresh, remove, or document switch.
         /// A holder comparing a stale value against this one knows to re-resolve.
         /// </summary>

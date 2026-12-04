@@ -17,6 +17,25 @@ namespace CamelWorks.Core.Testing
     /// </summary>
     public sealed class FakeDocument : IModelDocument, ITriangleSource
     {
+        /// <inheritdoc />
+        /// <remarks>The fake resolves every key directly, so a key is its own reference.</remarks>
+        public IReadOnlyList<string> HostRefs(IReadOnlyCollection<ElementKey> keys) =>
+            keys == null ? new List<string>() : keys.Where(k => !k.IsEmpty).Select(k => k.ToString()).ToList();
+
+        /// <inheritdoc />
+        public int Recall(IReadOnlyCollection<string> refs, Func<int, bool>? step = null) => refs?.Count ?? 0;
+
+        /// <inheritdoc />
+        /// <remarks>The fake never indexes, so the scope changes nothing.</remarks>
+        public IDisposable WithoutIndex() => new NoScope();
+
+        private sealed class NoScope : IDisposable
+        {
+            public void Dispose()
+            {
+            }
+        }
+
         private readonly List<FakeItem> _items = new List<FakeItem>();
         private readonly List<FakeSource> _models = new List<FakeSource>();
         private readonly List<string> _log = new List<string>();

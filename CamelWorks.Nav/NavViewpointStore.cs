@@ -271,7 +271,6 @@ namespace CamelWorks.Nav
         public OriginReport? ReadOnScreen(Func<int, bool>? step = null)
         {
             SavedViewpoint? captured;
-            var before = Count();
 
             try
             {
@@ -280,41 +279,63 @@ namespace CamelWorks.Nav
                 // options say. That is the state on screen without walking the tree.
                 captured = Host.SavedViewpoints.CaptureRuntimeOverrides() as SavedViewpoint;
             }
-            catch (Exception)
+            catch (Exception e)
             {
-                captured = null;
+                _problem = "Navisworks would not capture what is on screen: " + e.Message;
+                return null;
             }
 
             if (captured == null)
             {
-                _problem = "Navisworks would not report what is hidden and overridden on screen.";
+                _problem = "Navisworks would not capture what is on screen.";
                 return null;
             }
 
+            var direct = Read(captured, "the current view", step);
+            if (direct != null) return direct;
+
+            // A captured viewpoint that is not in the document may refuse to report its
+            // overrides. It is added to the saved viewpoints for the read and removed after it,
+            // so nothing is left behind.
+            var before = new HashSet<Guid>();
+            Walk(Host.SavedViewpoints.ToSavedItemCollection(), null, (item, _) => before.Add(item.Guid));
+
+            SavedViewpoint? added = null;
+
+            _applying++;
+
             try
             {
-                return Read(captured, "the current view", step);
+                Host.SavedViewpoints.AddCopy(captured);
+
+                Walk(Host.SavedViewpoints.ToSavedItemCollection(), null, (item, _) =>
+                {
+                    if (added == null && !before.Contains(item.Guid)) added = item;
+                });
+
+                if (added == null)
+                {
+                    _problem = "Navisworks would not report what is hidden and overridden on screen.";
+                    return null;
+                }
+
+                return Read(added, "the current view", step);
+            }
+            catch (Exception e)
+            {
+                _problem = "Navisworks would not report what is hidden and overridden on screen: " + e.Message;
+                return null;
             }
             finally
             {
-                // Should the capture have been added to the saved viewpoints, it is taken out
-                // again: reading the screen must not leave a viewpoint behind.
-                if (Count() > before)
+                if (added != null)
                 {
-                    try { Host.SavedViewpoints.Remove(captured); }
+                    try { Host.SavedViewpoints.Remove(added); }
                     catch (Exception) { }
                 }
+
+                _applying--;
             }
-        }
-
-        private int Count()
-        {
-            var count = 0;
-
-            try { Walk(Host.SavedViewpoints.ToSavedItemCollection(), null, (_, __) => count++); }
-            catch (Exception) { }
-
-            return count;
         }
 
         private OriginReport? Read(SavedViewpoint found, string what, Func<int, bool>? step)
@@ -324,7 +345,13 @@ namespace CamelWorks.Nav
             var lost = 0;
             var read = 0;
             var stopped = false;
+            var hiddenRecords = 0;
+            var colourRecords = 0;
+            var empty = 0;
+            string? refused = null;
 
+            // Hidden items and colours are read separately, so a host that refuses one still
+            // answers the other, and the refusal is reported with its reason.
             try
             {
                 var hidden = found.GetVisibilityOverrides();
@@ -333,39 +360,71 @@ namespace CamelWorks.Nav
                     foreach (ModelItem item in hidden.Hidden)
                     {
                         if (step != null && !step(read++)) { stopped = true; break; }
+                        hiddenRecords++;
                         if (!Add(origins, ref node, item, true, null, null)) lost++;
                     }
+            }
+            catch (Exception e)
+            {
+                refused = "hidden items: " + e.Message;
+            }
 
-                var appearance = found.GetAppearanceOverrides();
+            try
+            {
+                var appearance = stopped ? null : found.GetAppearanceOverrides();
 
-                if (appearance != null && !stopped)
+                if (appearance != null)
                     foreach (var over in appearance.MaterialOverrides)
                     {
                         if (step != null && !step(read++)) { stopped = true; break; }
 
-                        if (over == null || over.Item == null) continue;
+                        colourRecords++;
 
-                        var colour = NavValues.ToColour(over.Color);
+                        if (over == null || over.Item == null || (over.Color == null && over.Transparency == null))
+                        {
+                            empty++;
+                            continue;
+                        }
+
+                        // A transparency-only override has no colour.
+                        var colour = over.Color == null ? (Colour?)null : NavValues.ToColour(over.Color);
 
                         if (!Add(origins, ref node, over.Item, false, colour, over.Transparency)) lost++;
                     }
             }
-            catch (Exception)
+            catch (Exception e)
             {
-                // The host would not report the viewpoint's own records. Said rather than quietly
-                // falling back to applying it and scanning, which would move the view and replace
-                // what is currently coloured - a destructive answer to a read.
-                _problem = "Navisworks would not report what " + what + " records.";
+                refused = (refused == null ? string.Empty : refused + "; ") + "colours: " + e.Message;
+            }
 
+            if (refused != null && origins.Count == 0)
+            {
+                _problem = "Navisworks would not report what " + what + " records (" + refused + ").";
                 return null;
             }
 
-            // Records that name an item this document cannot hand back are counted rather than
-            // dropped without a word, so an empty answer is not mistaken for an empty record.
-            _problem = lost == 0
+            // What was read, said in numbers whenever anything was left out, so an answer with no
+            // colours can be told apart from a record that holds none.
+            var notes = new List<string>();
+            var n = System.Globalization.CultureInfo.InvariantCulture;
+
+            if (lost > 0)
+                notes.Add(lost.ToString(n) + " records name items that could not be found in the model.");
+
+            if (empty > 0)
+                notes.Add(empty.ToString(n) + " of " + colourRecords.ToString(n)
+                          + " colour records named no item or no colour.");
+
+            if (colourRecords == 0 && SafeHasColours(found))
+                notes.Add("Navisworks says " + what + " holds colour overrides but returned none of them.");
+
+            if (refused != null)
+                notes.Add("Navisworks refused part of the read (" + refused + ").");
+
+            _problem = notes.Count == 0
                 ? null
-                : lost.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                  + " of the viewpoint's records name items that could not be found in the model.";
+                : "Read " + hiddenRecords.ToString(n) + " hidden and " + colourRecords.ToString(n)
+                  + " colour records. " + string.Join(" ", notes);
 
             // Deepest first, as a scan reports them, because that is the order layers go in.
             var ordered = origins.OrderByDescending(o => o.Origin.Depth)
@@ -375,6 +434,12 @@ namespace CamelWorks.Nav
             // Nothing was walked: the records name their own nodes, so there is no element count
             // to report and nothing that could have been stopped part way.
             return new OriginReport(ordered, 0, ordered.Count, stopped);
+        }
+
+        private static bool SafeHasColours(SavedViewpoint view)
+        {
+            try { return view.ContainsAppearanceOverrides; }
+            catch (Exception) { return false; }
         }
 
         /// <summary>One of a viewpoint's records, as an origin at the node it names.</summary>

@@ -224,7 +224,13 @@ namespace CamelWorks.Core.Project
             if (layer.Target.Expression != null)
                 json.Set("expression", SetExpressionJson.Write(layer.Target.Expression));
             else
+            {
                 json.Set("keys", JsonValue.Array(layer.Target.Keys.Select(k => JsonValue.String(k.ToString()))));
+
+                // Written only when there are any, so a layer without them saves as it did before.
+                if (layer.Target.Refs.Count > 0)
+                    json.Set("refs", JsonValue.Array(layer.Target.Refs.Select(JsonValue.String)));
+            }
 
             if (layer.Note != null) json.Set("note", JsonValue.String(layer.Note));
 
@@ -288,7 +294,11 @@ namespace CamelWorks.Core.Project
                                   + saved.Count.ToString(CultureInfo.InvariantCulture)
                                   + " elements — the rest could not be read";
 
-                target = LayerTarget.Elements(keys, description);
+                var refs = json.Has("refs")
+                    ? json["refs"].Items.Select(r => r.AsString()).Where(r => !string.IsNullOrEmpty(r)).Select(r => r!)
+                    : null;
+
+                target = LayerTarget.Elements(keys, description).WithRefs(refs);
             }
 
             // Blank folds to null: the panel groups by this name, and an empty string would file

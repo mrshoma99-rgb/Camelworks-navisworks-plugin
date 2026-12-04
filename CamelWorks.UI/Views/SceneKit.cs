@@ -553,7 +553,7 @@ namespace CamelWorks.UI.Views
                 var layers = _layers.ToList();
                 var name = SceneName();
 
-                Ui.Run(_said, job =>
+                Ui.Run(_said, job => Held(session, layers, job, () =>
                 {
                     job.Say("Working out what the layers cover...");
 
@@ -588,10 +588,34 @@ namespace CamelWorks.UI.Views
 
                     session.Record(ActivityKind.Appearance,
                                    "applied " + Ui.Count(layers.Count, "layer") + " on " + name);
-                });
+                }));
 
                 RedrawRows(session);
                 RedrawBar(session);
+            }
+
+            /// <summary>
+            /// Run work on the layers' elements without indexing the federation.
+            ///
+            /// A layer holds its elements: the keys, and the host's own references to them where it
+            /// gave them. The references are found again natively first, so the keys resolve with
+            /// no lookup, and the work runs in a scope where nothing indexes. An element that
+            /// cannot be found that way is skipped rather than paid for with a walk of the model.
+            /// </summary>
+            private static void Held(Session session, List<AppearanceLayer> layers, Job job, Action work)
+            {
+                using (session.Model.WithoutIndex())
+                {
+                    var refs = layers.Where(l => l.IsEnabled).SelectMany(l => l.Target.Refs).ToList();
+
+                    if (refs.Count > 0)
+                    {
+                        job.Say("Finding the layers' elements...");
+                        session.Model.Recall(refs, seen => job.Step(seen, refs.Count, "elements found"));
+                    }
+
+                    work();
+                }
             }
 
             private void Explain(Session session)
@@ -605,7 +629,7 @@ namespace CamelWorks.UI.Views
 
                 var layers = _layers.ToList();
 
-                Ui.Run(_said, job =>
+                Ui.Run(_said, job => Held(session, layers, job, () =>
                 {
                     job.Say("Working out what the layers cover...");
 
@@ -627,7 +651,7 @@ namespace CamelWorks.UI.Views
                     _said.Children.Add(Ui.Note(appearance == null
                         ? "No layer in " + SceneName() + " covers the selected element."
                         : appearance.Explain()));
-                });
+                }));
 
                 RedrawRows(session);
                 RedrawBar(session);
@@ -2030,7 +2054,8 @@ namespace CamelWorks.UI.Views
                         return null;
                     }
 
-                    return LayerTarget.Elements(keys, Ui.Count(keys.Count, "selected element"));
+                    return LayerTarget.Elements(keys, Ui.Count(keys.Count, "selected element"))
+                                      .WithRefs(session.Model.HostRefs(keys));
                 }
 
                 if (sets.IsChecked == true)
@@ -2144,7 +2169,7 @@ namespace CamelWorks.UI.Views
                                            + "\"Save Hide/Required Attributes\" and \"Override Material\" "
                                            + "are on (Options, Interface, Viewpoint Defaults). To read what "
                                            + "is on screen, open the viewpoint in Navisworks and scan again.")
-                            : KitLook.Hint("Nothing on screen is hidden, coloured or transparent.");
+                            : KitLook.Hint(unmatched ?? "Nothing on screen is hidden, coloured or transparent.");
 
                         found.Children.Add(KitLook.Box(KitLook.Caps("Found"), why));
                         foot.Children.Add(cancel);
@@ -2392,7 +2417,8 @@ namespace CamelWorks.UI.Views
                             if (known.Add(key.ToString())) keys.Add(key);
                         }
 
-                        adding.Add(places[0].Origin.AsLayer(keys, NewId("scanned", made), Where(places)));
+                        adding.Add(places[0].Origin.AsLayer(keys, NewId("scanned", made), Where(places),
+                                                            session.Model.HostRefs(keys)));
                         made++;
                     }
                 });

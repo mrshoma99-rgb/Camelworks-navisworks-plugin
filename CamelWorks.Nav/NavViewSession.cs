@@ -220,7 +220,7 @@ namespace CamelWorks.Nav
             // reads back every element its layers cover, and resolving each of those separately is
             // a search of the document per element inside one call — no progress, no Stop, and on a
             // federation a window that stops answering. See NavDocument.IndexForBulk.
-            _document.IndexForBulk(keys.Count);
+            _document.IndexForBulk(keys);
 
             foreach (var key in keys)
             {

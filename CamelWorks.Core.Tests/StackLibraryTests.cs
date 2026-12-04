@@ -36,6 +36,38 @@ namespace CamelWorks.Core.Tests
             };
 
         [Fact]
+        public void A_layer_keeps_the_hosts_references_to_its_elements()
+        {
+            // The references are what let a layer find its elements again without indexing the
+            // federation, so they have to survive a save and a reload exactly.
+            var target = LayerTarget.Elements(new[] { E("Wall 1"), E("Wall 2") })
+                                    .WithRefs(new[] { "scope-a|0001", "scope-a|0002", "scope-a|0001" });
+
+            var json = LayerStackJson.Write(new[] { new AppearanceLayer("a", "Walls", target) });
+            var read = LayerStackJson.Read(json).Single().Target;
+
+            Assert.Equal(2, read.Keys.Count);
+            Assert.Equal(new[] { "scope-a|0001", "scope-a|0002" }, read.Refs);
+        }
+
+        [Fact]
+        public void A_layer_saved_without_references_reads_with_none()
+        {
+            var json = LayerStackJson.Write(new[] { Layer("a", "Level 03") });
+
+            Assert.False(json.Items.Single().Has("refs"));
+            Assert.Empty(LayerStackJson.Read(json).Single().Target.Refs);
+        }
+
+        [Fact]
+        public void A_rule_target_takes_no_references()
+        {
+            var rule = LayerTarget.Everything().WithRefs(new[] { "scope-a|0001" });
+
+            Assert.Empty(rule.Refs);
+        }
+
+        [Fact]
         public void The_default_views_stack_keeps_the_key_the_single_stack_always_used()
         {
             // A project written before stacks were per scene. Its one stack has to open as the
