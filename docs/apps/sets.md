@@ -47,7 +47,7 @@ point at. They build the rule, check what it catches, and publish it into the se
   yet is skipped, the same way a half-typed numeric row always was. Loaded set references now
   render as set references.
 - After a successful publish, the screen states the set is in the selection tree and offers the
-  three tabs whose first question is "which set": Scene Kit's Appearance, Quantify's Takeoff,
+  three tabs whose first question is "which set": View Manager's Appearance, Quantify's Takeoff,
   Export Kit's Extract — each a jump via `Shell.AppWindow.Show`.
 
 ## From a Schedule (`schedule`)
@@ -66,7 +66,7 @@ read it, see what each row would make, rehearse the counts, publish forty sets a
 **What changed.**
 
 - "Property category" is now `Pickers.Tab`.
-- After a publish that made anything, two hand-offs: colour them in Scene Kit, take quantities
+- After a publish that made anything, two hand-offs: colour them in View Manager, take quantities
   off them in Quantify.
 
 The row/column numbers stay typed by design: they are read straight off the sheet preview
@@ -83,7 +83,7 @@ them. That is already the right input. The name pattern and floor are templates 
 correctly typed. What was missing was the same dead end as everywhere else: a published library
 and no onward path.
 
-**What changed.** After a publish that made anything: jumps to Scene Kit Appearance and
+**What changed.** After a publish that made anything: jumps to View Manager Appearance and
 Quantify Takeoff — by-level colouring and per-system takeoff being the two jobs people generate
 a library for.
 

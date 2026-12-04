@@ -306,7 +306,7 @@ namespace CamelWorks.UI.Shell
                + "and create them: from the current view, one per element, or one per clash issue.",
                "Save current view"),
 
-            Of("scenesettings", "Scene Kit Settings", ToolShape.Window, Glyph.Tune,
+            Of("scenesettings", "View Manager Settings", ToolShape.Window, Glyph.Tune,
                "What the Layers tab does when Navisworks moves to another viewpoint.",
                "Save the settings"),
 

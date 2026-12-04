@@ -20,7 +20,7 @@ using CamelWorks.Nav;
 namespace CamelWorks.UI.Views
 {
     /// <summary>
-    /// Scene Kit: the appearance layers of each viewpoint.
+    /// View Manager: the appearance layers of each viewpoint.
     ///
     /// Built to the approved boards. The main page lists the viewpoints beside the layers of the
     /// one selected. Three pages are reached from it and return to it: add or edit a layer, scan a

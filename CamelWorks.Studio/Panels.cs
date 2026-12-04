@@ -77,8 +77,8 @@ namespace CamelWorks.Studio
             Page("app-issue-register", "Issue Manager · Issues", 780, Issues),
             Page("app-audit", "Model Audit · Health", 780, Federation),
             Page("app-data", "Data Manager · Properties", 780, Data),
-            Page("app-scenes-appearance", "Scene Kit · Appearance", 780, Appearance),
-            Page("app-scenes-viewpoints", "Scene Kit · Viewpoints", 780, Scenes),
+            Page("app-scenes-appearance", "View Manager · Appearance", 780, Appearance),
+            Page("app-scenes-viewpoints", "View Manager · Viewpoints", 780, Scenes),
             Page("app-automate-jobs", "Automate · Jobs", 780, Deliver),
 
             // The one page here that is the shipping screen rather than a drawing of it. Every

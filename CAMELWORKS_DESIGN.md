@@ -29,7 +29,7 @@ SheetLink). Their philosophy, distilled into law here:
 | **Data Manager** | What the elements carry, and the pen to fix it | Properties · Write · Excel · External Data · Levels & Zones · Breakdown |
 | **Quantify** | Numbers out of the model | Takeoff · Report Builder · Data Export |
 | **Sets Manager** | The selections everything else works on | Builder · From a Schedule · Generate Library · Organise |
-| **Scene Kit** | What is visible and what colour it is | Appearance · Viewpoints |
+| **View Manager** | What is visible and what colour it is | Appearance · Viewpoints |
 | **Export Kit** | The model as a file somebody else opens | IFC · GLB · Drawing · Extract · Compile |
 | **Site Pack** | The model reaching the people building it | Setting Out · Dimensions · Weight · Labels · Penetrations · Documents |
 | **Automate** | Doing it again next Friday | Jobs · Canvas |

@@ -52,7 +52,7 @@ you. [Side by Side](Compare-Track#side-by-side) never reads triangles.
 
 ## Something is hidden or coloured and I do not know why
 
-[Scene Kit ▸ Appearance](Scene-Kit#appearance) → **Scan the model**. It finds every appearance state
+[View Manager ▸ Appearance](View-Manager#appearance) → **Scan the model**. It finds every appearance state
 CamelWorks did not author and lets you select it, adopt it into the stack, or put it back.
 
 ## A row verb takes a long time the first time

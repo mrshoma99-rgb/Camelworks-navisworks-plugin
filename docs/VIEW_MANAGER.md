@@ -1,4 +1,4 @@
-# Scene Kit
+# View Manager
 
 Specification for the appearance and viewpoint module. The screens are drawn
 against this file; where the two disagree, correct this file first.
@@ -12,7 +12,7 @@ records none of it: no list, no names, no order, no per-view storage, and no
 undo short of a global reset. The current overrides cannot be read back without
 clearing them.
 
-Scene Kit gives each viewpoint a list of named appearance layers, stored in the
+View Manager gives each viewpoint a list of named appearance layers, stored in the
 project file and applied on request. This is the per-view graphics behaviour
 Revit provides and Navisworks does not.
 
@@ -78,7 +78,7 @@ did before the field existed. A blank group folds to null on read.
 ### Target kinds
 
 Navisworks distinguishes a selection set (a fixed list) from a search set (a
-stored search, re-run on use). Scene Kit uses those terms, and the set list
+stored search, re-run on use). View Manager uses those terms, and the set list
 shows each set's kind.
 
 | Panel option | `LayerTarget` | Resolved |
@@ -93,7 +93,7 @@ live/frozen toggle.
 ### Host constraints
 
 Overrides are document state: one appearance, shared by every view. Per-viewpoint
-layers are Scene Kit's record, not host state.
+layers are View Manager's record, not host state.
 
 The two kinds of override are recorded differently:
 

@@ -47,7 +47,7 @@ mid-week, on a real federation:
 | Data Manager | [docs/apps/data.md](docs/apps/data.md) |
 | Quantify | [docs/apps/quantify.md](docs/apps/quantify.md) |
 | Sets Manager | [docs/apps/sets.md](docs/apps/sets.md) |
-| Scene Kit | [docs/apps/scenes.md](docs/apps/scenes.md) |
+| View Manager | [docs/apps/scenes.md](docs/apps/scenes.md) |
 | Export Kit | [docs/apps/exports.md](docs/apps/exports.md) |
 | Site Pack | [docs/apps/site.md](docs/apps/site.md) |
 | Automate | [docs/apps/automate.md](docs/apps/automate.md) |

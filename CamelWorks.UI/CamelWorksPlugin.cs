@@ -49,7 +49,7 @@ namespace CamelWorks.UI
     [Command("ID_CW_AppSets", Icon = "Resources\\AppSets_16.png", LargeIcon = "Resources\\AppSets_32.png",
         DisplayName = "Sets Manager", ToolTip = "The selections everything else works on")]
     [Command("ID_CW_AppScenes", Icon = "Resources\\AppScenes_16.png", LargeIcon = "Resources\\AppScenes_32.png",
-        DisplayName = "Scene Kit", ToolTip = "What is visible, and what colour it is")]
+        DisplayName = "View Manager", ToolTip = "Saved viewpoints, and what each one hides and colours")]
     [Command("ID_CW_AppExports", Icon = "Resources\\AppExports_16.png", LargeIcon = "Resources\\AppExports_32.png",
         DisplayName = "Export Kit", ToolTip = "The model as a file for other applications")]
     [Command("ID_CW_AppSite", Icon = "Resources\\AppSite_16.png", LargeIcon = "Resources\\AppSite_32.png",

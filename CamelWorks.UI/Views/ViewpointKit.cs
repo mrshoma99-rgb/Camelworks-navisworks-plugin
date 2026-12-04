@@ -15,7 +15,7 @@ using CamelWorks.Nav;
 namespace CamelWorks.UI.Views
 {
     /// <summary>
-    /// Scene Kit: bulk operations on saved viewpoints.
+    /// View Manager: bulk operations on saved viewpoints.
     ///
     /// Built to the approved "Viewpoints redesigned" board. The left card lists the viewpoints
     /// under their folders, each with a tick. The right card lists what can be done: five changes

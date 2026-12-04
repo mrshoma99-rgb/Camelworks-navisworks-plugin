@@ -1,4 +1,4 @@
-# Scene Kit — product pass
+# View Manager — product pass
 
 The client's checklist, walked tab by tab as the manager preparing the Tuesday walkthrough:
 what does the model look like, why, and where are the viewpoints and images the meeting runs
@@ -68,7 +68,7 @@ redlines warning on copy-overrides — and was left alone.
 
 ## The app's status strip
 
-Scene Kit had no `Status` provider. It now shows (cheap reads only — the store and the host's
+View Manager had no `Status` provider. It now shows (cheap reads only — the store and the host's
 viewpoint register, never a traversal): the saved layer count (jumps to Appearance; when zero
 the tooltip says the honest thing — whatever the model looks like, CamelWorks did not decide
 it, and the scan says who did) and the document's viewpoint count (jumps to Viewpoints). These
