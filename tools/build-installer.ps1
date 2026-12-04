@@ -37,19 +37,44 @@ Set-Location $root
 
 if (-not $Out) { $Out = Join-Path $root "out" }
 
-# global.json pins the build to SDK 8 on purpose, and a newer SDK on its own will not do: dotnet
-# refuses to build at all. Said here in plain words rather than left to dotnet's own message.
-$hasEight = $false
-if (Get-Command dotnet -ErrorAction SilentlyContinue) {
-    $hasEight = [bool](& dotnet --list-sdks 2>$null | Where-Object { $_ -match '^8\.' })
+# global.json pins the build to SDK 8 on purpose: it is what GitHub's release builds use, and
+# that pin stays. On a PC with only a newer SDK, the pin is stepped aside for this build only:
+# global.json is renamed while the build runs and always put back afterwards, even on failure.
+if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
+    Write-Host "No .NET SDK is installed. Install the .NET 8 SDK (or newer) from" -ForegroundColor Red
+    Write-Host "https://dotnet.microsoft.com/download/dotnet/8.0 and run this script again."
+    exit 1
 }
 
+$sdks     = @(& dotnet --list-sdks 2>$null)
+$hasEight = [bool]($sdks | Where-Object { $_ -match '^8\.' })
+$newer    = $sdks | Where-Object { $_ -match '^(\d+)\.' -and [int]$Matches[1] -gt 8 } | Select-Object -First 1
+
+$pin   = Join-Path $root "global.json"
+$aside = Join-Path $root "global.json.local-build"
+
 if (-not $hasEight) {
-    Write-Host "The .NET 8 SDK is needed and is not installed. It installs next to any newer SDK." -ForegroundColor Red
-    Write-Host "Install it with:   winget install Microsoft.DotNet.SDK.8"
-    Write-Host "or download it:    https://dotnet.microsoft.com/download/dotnet/8.0  (SDK, Windows x64)"
-    Write-Host "Then open a new PowerShell window and run this script again."
-    exit 1
+    if (-not $newer) {
+        Write-Host "The .NET 8 SDK (or newer) is needed. Install it from" -ForegroundColor Red
+        Write-Host "https://dotnet.microsoft.com/download/dotnet/8.0 and run this script again."
+        exit 1
+    }
+
+    Write-Host "SDK 8 is not installed; building with $($newer.Split(' ')[0]) for this build only." -ForegroundColor Yellow
+}
+
+# A newer SDK reports warnings SDK 8 does not, such as package security notices, and the projects
+# treat warnings as errors. For a local build on a newer SDK they are reported, not fatal.
+$relax = if ($hasEight) { @() } else { @('-p:TreatWarningsAsErrors=false', '-p:NuGetAudit=false') }
+
+$movedPin = $false
+
+try {
+
+if (-not $hasEight -and (Test-Path $pin)) {
+    # A previous run that was killed may have left the pin aside; that copy is the real one.
+    if (Test-Path $aside) { Remove-Item $pin -Force } else { Rename-Item $pin $aside }
+    $movedPin = $true
 }
 
 $numeric = $Version.TrimStart('v')
@@ -70,11 +95,11 @@ foreach ($year in $years) {
     # --no-incremental: the sources are the same for every year, so an up-to-date check would skip
     # the rebuild against the next year's API and ship one year's DLL four times.
     dotnet build CamelWorks.UI/CamelWorks.UI.csproj -c Release --no-incremental `
-        -p:NavisworksYear=$year -p:Version=$numeric -v q --nologo
+        -p:NavisworksYear=$year -p:Version=$numeric -v q --nologo @relax
     if ($LASTEXITCODE -ne 0) { throw "CamelWorks.UI did not build for $year" }
 
     dotnet build CamelWorks.Nav.Clash/CamelWorks.Nav.Clash.csproj -c Release --no-incremental `
-        -p:NavisworksYear=$year -p:Version=$numeric -v q --nologo
+        -p:NavisworksYear=$year -p:Version=$numeric -v q --nologo @relax
     if ($LASTEXITCODE -ne 0) { throw "CamelWorks.Nav.Clash did not build for $year" }
 
     $yeardir = Join-Path $staging "CamelWorks.bundle/$year"
@@ -156,7 +181,7 @@ Compress-Archive -Path (Join-Path $staging "*.bundle") -DestinationPath $payload
 # --no-incremental is required: an incremental build does not notice the embedded payload changed
 # and produces an installer with no payload.
 dotnet build installer/CamelWorks.Installer/CamelWorks.Installer.csproj -c Release `
-    -p:BundlePayload="$payload" -p:Version=$numeric --no-incremental -v q --nologo `
+    -p:BundlePayload="$payload" -p:Version=$numeric --no-incremental -v q --nologo @relax `
     -o (Join-Path $work "installer-out")
 if ($LASTEXITCODE -ne 0) { throw "The installer did not build" }
 
@@ -174,3 +199,11 @@ Compress-Archive -Path (Join-Path $staging "*") -DestinationPath $zipOut
 Write-Host ""
 Write-Host "Done. Installer: $(Join-Path $Out 'CamelWorksSetup.exe')" -ForegroundColor Green
 Write-Host "      Bundle zip: $zipOut"
+
+}
+finally {
+    if ($movedPin -and (Test-Path $aside)) {
+        if (Test-Path $pin) { Remove-Item $pin -Force }
+        Rename-Item $aside $pin
+    }
+}
