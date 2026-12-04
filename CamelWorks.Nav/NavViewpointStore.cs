@@ -291,12 +291,10 @@ namespace CamelWorks.Nav
                 return null;
             }
 
-            var direct = Read(captured, "the current view", step);
-            if (direct != null) return direct;
-
-            // A captured viewpoint that is not in the document may refuse to report its
-            // overrides. It is added to the saved viewpoints for the read and removed after it,
-            // so nothing is left behind.
+            // A captured viewpoint is not part of the document, and the items it reports can be
+            // copies that belong to no document, which Navisworks then refuses everywhere else. So
+            // it is added to the saved viewpoints, read from there, and removed after, so that
+            // what is read are the document's own items and nothing is left behind.
             var before = new HashSet<Guid>();
             Walk(Host.SavedViewpoints.ToSavedItemCollection(), null, (item, _) => before.Add(item.Guid));
 
@@ -315,7 +313,8 @@ namespace CamelWorks.Nav
 
                 if (added == null)
                 {
-                    _problem = "Navisworks would not report what is hidden and overridden on screen.";
+                    _problem = "Navisworks would not add the captured view to the saved viewpoints, "
+                               + "so what is on screen could not be read.";
                     return null;
                 }
 
@@ -446,6 +445,10 @@ namespace CamelWorks.Nav
         private bool Add(List<ScannedOrigin> origins, ref int node, ModelItem item,
                          bool hidden, Colour? colour, double? transparency)
         {
+            // An item outside the document is counted with the ones that could not be found,
+            // rather than turned into a layer that Navisworks will refuse.
+            if (!_document.InDocument(item)) return false;
+
             if (!(_document.Wrap(item) is IModelItem ours)) return false;
 
             // Remembered, so a layer made from this record finds its items again without an

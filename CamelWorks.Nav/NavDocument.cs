@@ -1059,7 +1059,31 @@ namespace CamelWorks.Nav
         /// </summary>
         internal void Remember(ElementKey key, ModelItem item)
         {
-            if (!key.IsEmpty) _found[key.ToString()] = item;
+            if (key.IsEmpty || !InDocument(item)) return;
+
+            _found[key.ToString()] = item;
+        }
+
+        /// <summary>
+        /// Whether the host treats this item as part of the open document.
+        ///
+        /// A viewpoint captured from the screen can hand back copies of items that belong to no
+        /// document. Holding one against its key made every later use of that key fail with
+        /// "only valid for ModelItem in a document", including layers made by hand that named the
+        /// same element. Asking the document for the item's path is the cheapest test the API
+        /// offers, and it refuses exactly those items.
+        /// </summary>
+        internal bool InDocument(ModelItem item)
+        {
+            try
+            {
+                var id = Document.Models.CreatePathId(item);
+                return id != null && !string.IsNullOrEmpty(id.PathId);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
                 private NavModelSource? ModelFor(ModelItem item)
